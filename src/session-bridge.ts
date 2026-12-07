@@ -13,6 +13,7 @@ import { randomUUID } from "node:crypto"
 import { Effect } from "effect"
 import {
   AcpProcess,
+  AcpExitedError,
   AgyNotFoundError,
   FALLBACK_MODELS,
   MIN_AGY_NATIVE_COMPACT_VERSION,
@@ -22,6 +23,7 @@ import {
   extractAcpPlanTier,
   formatAcpAutoReviewNote,
   isAcpSessionNotFound,
+  isStructuredQuotaError,
   isAgyVersionAtLeast,
   resolveAcpModelTarget,
   selectAcpAllowOption,
@@ -2501,18 +2503,41 @@ export class SessionBridgeManager {
     try {
       await proc.setModel(acpSessionId, target.acpModelId)
     } catch (err) {
-      if (isAcpSessionNotFound(err)) throw err
-      // Fallback to configOptions if combined ID isn't accepted on a model update
-      const keepSessionError = (error: unknown) => {
-        if (isAcpSessionNotFound(error)) throw error
-      }
-      await proc.setConfigOption(acpSessionId, "model", target.baseModelId).catch(keepSessionError)
+      // Only an unsupported method or invalid params can justify the alternate
+      // configOptions API. Quota, auth, timeout and transport errors must stop.
+      const code = (err as { acpCode?: unknown } | null | undefined)?.acpCode
+      if (isStructuredQuotaError(err) || API_ERROR_ABORT_PATTERN.test(String(err)) ||
+          (code !== -32601 && code !== -32602)) throw err
+      await proc.setConfigOption(acpSessionId, "model", target.baseModelId)
       if (target.thoughtLevel) {
-        await proc
-          .setConfigOption(acpSessionId, "thought_level", target.thoughtLevel)
-          .catch(keepSessionError)
+        await proc.setConfigOption(acpSessionId, "thought_level", target.thoughtLevel)
       }
     }
+  }
+
+  private setupFailure(err: unknown, modelID: string): { text: string; raw: string } {
+    const message = err instanceof Error ? err.message : String(err)
+    const code = (err as { acpCode?: unknown } | null | undefined)?.acpCode
+    if (isStructuredQuotaError(err) ||
+        /RESOURCE_EXHAUSTED|Individual quota reached|5-hour usage limit|usage limit reached|\(code 429\)/i.test(message)) {
+      const bucket = quotaBucketForModel(modelID)
+      this.tripCircuitBreaker("upstream quota exhausted during session setup", bucket)
+      return {
+        text: `Antigravity ACP stopped during setup: ${bucket} quota exhausted (60s cooldown for this model pool).`,
+        raw: "quota_cooldown",
+      }
+    }
+    if (code === -32000) {
+      return { text: "Antigravity could not authenticate. Check your sign-in before sending another message.", raw: "agy_auth_failed" }
+    }
+    if (isGlobalBreakerError(message)) {
+      this.tripCircuitBreaker("upstream permission error during session setup", "global")
+      return { text: "Antigravity ACP stopped during setup after a permission error.", raw: "api_error_halted" }
+    }
+    if (err instanceof AcpExitedError) {
+      return { text: "Antigravity exited before setup completed. Send another message to try again.", raw: "agy_exited" }
+    }
+    return { text: `Antigravity ACP could not complete session setup: ${message}`, raw: "agy_start_failed" }
   }
 
   private async trackWarmedIdle(sessionID: string): Promise<void> {
@@ -3068,6 +3093,7 @@ export class SessionBridgeManager {
         const target = resolveAcpModelTarget(this.catalog, options.modelID, options.variant)
         if (s.lastModelId !== target.acpModelId) {
           try {
+            s.lastModelId = undefined
             await this.applyAcpModelTarget(proc, acpSessionId, target)
             if (s.startGeneration === compactGeneration && s.lostAcpSessionId !== acpSessionId) {
               s.lastModelId = target.acpModelId
@@ -3076,6 +3102,7 @@ export class SessionBridgeManager {
             if (isAcpSessionNotFound(err)) {
               this.markAcpSessionLost(s, { proc, acpSessionId, generation: compactGeneration })
             }
+            if (isStructuredQuotaError(err)) this.setupFailure(err, options.modelID)
             s.pendingNativeCompact = false
             return { compactedNative: false }
           }
@@ -6602,6 +6629,9 @@ export class SessionBridgeManager {
         const target = resolveAcpModelTarget(bridge.catalog, modelID, variant)
         const applyModelTarget = async (): Promise<void> => {
           if (s.lastModelId !== target.acpModelId) {
+            // The first config RPC may succeed before a later one fails. Do not
+            // reuse the old cached model ID after a partial selection.
+            s.lastModelId = undefined
             await bridge.applyAcpModelTarget(proc, acpSessionId, target)
             if (!isStaleInstall() && s.lostAcpSessionId !== acpSessionId) s.lastModelId = target.acpModelId
           }
@@ -6615,7 +6645,7 @@ export class SessionBridgeManager {
         // are not stale — only a generation bump or a *different* installed
         // proc/id indicates a reset raced us.
         const isStaleInstall = (): boolean =>
-          s.startGeneration !== ensuredGeneration ||
+          proc.isClosed || s.startGeneration !== ensuredGeneration ||
           (s.proc !== undefined && s.proc !== proc) ||
           (s.acpSessionId !== undefined && s.acpSessionId !== acpSessionId)
         const configureModel = async (turn?: ActiveTurn): Promise<void> => {
@@ -6912,7 +6942,7 @@ export class SessionBridgeManager {
                   s.pendingDesyncReset = true
                 }
 
-                if (API_ERROR_ABORT_PATTERN.test(error.message)) {
+                if (isStructuredQuotaError(failure) || API_ERROR_ABORT_PATTERN.test(error.message)) {
                   turn.abortedOnApiError = true
                   if (isGlobalBreakerError(error.message)) {
                     // Fatal/auth-level: trip the global breaker and tear the session down.
@@ -6979,6 +7009,17 @@ export class SessionBridgeManager {
         })
 
         return { stream }
+        } catch (err) {
+          // Setup happens before the primary prompt starts. Stop locally instead
+          // of returning a retryable provider failure that would respawn agy.
+          options.abortSignal?.throwIfAborted()
+          if (err instanceof Error && err.name === "AbortError") throw err
+          const failure = bridge.setupFailure(err, modelID)
+          if (bridge.sessions.get(sessionID) === s && !s.activeTurn && !s.resetLock) {
+            s.lastError = failure.text
+            bridge.notifyChanged(sessionID)
+          }
+          return { stream: bridge.createImmediateTextStream(failure.text, failure.raw) }
         } finally {
           s.foregroundCount = Math.max(0, (s.foregroundCount ?? 1) - 1)
         }

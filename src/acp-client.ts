@@ -117,6 +117,18 @@ export function selectAcpAllowOption(options: readonly AcpPermissionOption[]): A
     options.find((option) => !option.kind && /allow|approve/i.test(option.optionId))
 }
 
+export class AcpExitedError extends Error {
+  constructor(code: number | null, signal: NodeJS.Signals | null, tail: string) {
+    super(`agy acp exited unexpectedly (code=${code}, signal=${signal})${tail ? `\n${tail}` : ""}`)
+    this.name = "AcpExitedError"
+  }
+}
+
+export function isStructuredQuotaError(err: unknown): boolean {
+  const data = (err as { acpData?: unknown } | null | undefined)?.acpData
+  return !!data && typeof data === "object" && (data as { status?: unknown }).status === "RESOURCE_EXHAUSTED"
+}
+
 export function isAcpSessionNotFound(error: unknown): boolean {
   return typeof error === "object" && error !== null && "acpCode" in error && error.acpCode === -32002
 }
@@ -865,9 +877,7 @@ export class AcpProcess {
       this.closed = true
       const tail = this.stderrLines.join("\n")
       this.failAllPending(
-        new Error(
-          `agy acp exited unexpectedly (code=${code}, signal=${signal})${tail ? `\n${tail}` : ""}`,
-        ),
+        new AcpExitedError(code, signal, tail),
       )
       this.notifyExit(code, signal, tail)
     })
@@ -876,9 +886,7 @@ export class AcpProcess {
       this.closed = true
       const tail = this.stderrLines.join("\n")
       this.failAllPending(
-        new Error(
-          `agy acp exited unexpectedly (code=${code}, signal=${signal})${tail ? `\n${tail}` : ""}`,
-        ),
+        new AcpExitedError(code, signal, tail),
       )
       this.notifyExit(code, signal, tail)
     })

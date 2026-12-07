@@ -1908,3 +1908,78 @@ describe("Custom MCP passthrough and lifecycle hooks", () => {
     }
   })
 })
+
+
+describe("Fail-closed ACP session setup", () => {
+  const prompt = [{ role: "user", content: [{ type: "text", text: "Test setup" }] }]
+  const rpcError = (code: number, status?: string) => Object.assign(new Error("RPC rejected"), {
+    acpCode: code, ...(status ? { acpData: { status } } : {}),
+  })
+
+  test.each([
+    [-32000, undefined, "agy_auth_failed"],
+    [-32603, undefined, "agy_start_failed"],
+    [-32602, "RESOURCE_EXHAUSTED", "quota_cooldown"],
+  ] as const)("model selection error %s (%s) stops before prompt without fallback", async (code, status, raw) => {
+    const { ctx } = makeMockCtx()
+    const proc = makeFakeProc()
+    let fallbackCalls = 0
+    proc.setModel = async () => { throw rpcError(code, status) }
+    proc.setConfigOption = async () => { fallbackCalls++ }
+    const bridge = new SessionBridgeManager(ctx, "/tmp/acp-enhancements-test", undefined, {
+      createProc: () => proc,
+      discoverAgyMcps: () => [],
+    })
+    try {
+      const lm = bridge.createLanguageModel("gemini-4-neon")
+      const res = await lm.doStream({
+        prompt, headers: { "x-opencode-session-id": "setup-failure", "x-opencode-request-kind": "primary" },
+      } as any)
+      const parts = await readAllParts(res.stream)
+      expect(parts.at(-1)?.finishReason?.raw).toBe(raw)
+      expect(parts.some((p) => p.type === "error")).toBe(false)
+      expect(fallbackCalls).toBe(0)
+      expect(proc.promptCalls).toHaveLength(0)
+      expect(bridge.isCircuitOpenForModel("gemini-4-neon")).toBe(raw === "quota_cooldown")
+      expect(bridge.isCircuitOpenForModel("claude-opus-5-5")).toBe(false)
+    } finally { await bridge.disposeAll() }
+  })
+
+  test("config option fallback must complete successfully before prompting", async () => {
+    const { ctx } = makeMockCtx()
+    const proc = makeFakeProc()
+    const fallbackCalls: string[] = []
+    proc.setModel = async () => { throw rpcError(-32601) }
+    proc.setConfigOption = async (_id: string, key: string) => {
+      fallbackCalls.push(key)
+      throw rpcError(-32603)
+    }
+    const bridge = new SessionBridgeManager(ctx, "/tmp/acp-enhancements-test", undefined, {
+      createProc: () => proc, discoverAgyMcps: () => [],
+    })
+    try {
+      const res = await bridge.createLanguageModel("gemini-4-neon").doStream({
+        prompt, headers: { "x-opencode-session-id": "setup-fallback", "x-opencode-request-kind": "primary" },
+      } as any)
+      expect((await readAllParts(res.stream)).at(-1)?.finishReason?.raw).toBe("agy_start_failed")
+      expect(fallbackCalls).toEqual(["model"])
+      expect(proc.promptCalls).toHaveLength(0)
+    } finally { await bridge.disposeAll() }
+  })
+
+  test("startup failure produces a terminal local stop rather than a retryable error", async () => {
+    const { ctx } = makeMockCtx()
+    const proc = makeFakeProc()
+    proc.authenticate = async () => { throw rpcError(-32000) }
+    const bridge = new SessionBridgeManager(ctx, "/tmp/acp-enhancements-test", undefined, {
+      createProc: () => proc, discoverAgyMcps: () => [],
+    })
+    try {
+      const res = await bridge.createLanguageModel("gemini-4-neon").doStream({
+        prompt, headers: { "x-opencode-session-id": "setup-auth", "x-opencode-request-kind": "primary" },
+      } as any)
+      expect((await readAllParts(res.stream)).at(-1)?.finishReason?.raw).toBe("agy_auth_failed")
+      expect(proc.promptCalls).toHaveLength(0)
+    } finally { await bridge.disposeAll() }
+  })
+})
