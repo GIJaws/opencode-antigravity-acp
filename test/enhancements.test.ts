@@ -34,6 +34,7 @@ import pluginDef, {
 } from "../src/index.js"
 import {
   SessionBridgeManager,
+  extractAdvertisedModes,
   enrichMcpToolDescription,
   resetSharedCatalogForTests,
 } from "../src/session-bridge.js"
@@ -1907,5 +1908,176 @@ describe("Custom MCP passthrough and lifecycle hooks", () => {
     } finally {
       await bridge.disposeAll()
     }
+  })
+})
+
+
+describe("Fail-closed ACP session setup", () => {
+  const prompt = [{ role: "user", content: [{ type: "text", text: "Test setup" }] }]
+  const rpcError = (code: number, status?: string) => Object.assign(new Error("RPC rejected"), {
+    acpCode: code, ...(status ? { acpData: { status } } : {}),
+  })
+
+  test.each([
+    [-32000, undefined, "agy_auth_failed"],
+    [-32603, undefined, "agy_start_failed"],
+    [-32602, "RESOURCE_EXHAUSTED", "quota_cooldown"],
+  ] as const)("model selection error %s (%s) stops before prompt without fallback", async (code, status, raw) => {
+    const { ctx } = makeMockCtx()
+    const proc = makeFakeProc()
+    let fallbackCalls = 0
+    proc.setModel = async () => { throw rpcError(code, status) }
+    proc.setConfigOption = async () => { fallbackCalls++ }
+    const bridge = new SessionBridgeManager(ctx, "/tmp/acp-enhancements-test", undefined, {
+      createProc: () => proc,
+      discoverAgyMcps: () => [],
+    })
+    try {
+      const lm = bridge.createLanguageModel("gemini-4-neon")
+      const res = await lm.doStream({
+        prompt, headers: { "x-opencode-session-id": "setup-failure", "x-opencode-request-kind": "primary" },
+      } as any)
+      const parts = await readAllParts(res.stream)
+      expect(parts.at(-1)?.finishReason?.raw).toBe(raw)
+      expect(parts.some((p) => p.type === "error")).toBe(false)
+      expect(fallbackCalls).toBe(0)
+      expect(proc.promptCalls).toHaveLength(0)
+      expect(bridge.isCircuitOpenForModel("gemini-4-neon")).toBe(raw === "quota_cooldown")
+      expect(bridge.isCircuitOpenForModel("claude-opus-5-5")).toBe(false)
+    } finally { await bridge.disposeAll() }
+  })
+
+  test("config option fallback must complete successfully before prompting", async () => {
+    const { ctx } = makeMockCtx()
+    const proc = makeFakeProc()
+    const fallbackCalls: string[] = []
+    proc.setModel = async () => { throw rpcError(-32601) }
+    proc.setConfigOption = async (_id: string, key: string) => {
+      fallbackCalls.push(key)
+      throw rpcError(-32603)
+    }
+    const bridge = new SessionBridgeManager(ctx, "/tmp/acp-enhancements-test", undefined, {
+      createProc: () => proc, discoverAgyMcps: () => [],
+    })
+    try {
+      const res = await bridge.createLanguageModel("gemini-4-neon").doStream({
+        prompt, headers: { "x-opencode-session-id": "setup-fallback", "x-opencode-request-kind": "primary" },
+      } as any)
+      expect((await readAllParts(res.stream)).at(-1)?.finishReason?.raw).toBe("agy_start_failed")
+      expect(fallbackCalls).toEqual(["model"])
+      expect(proc.promptCalls).toHaveLength(0)
+    } finally { await bridge.disposeAll() }
+  })
+
+  test("startup failure produces a terminal local stop rather than a retryable error", async () => {
+    const { ctx } = makeMockCtx()
+    const proc = makeFakeProc()
+    proc.authenticate = async () => { throw rpcError(-32000) }
+    const bridge = new SessionBridgeManager(ctx, "/tmp/acp-enhancements-test", undefined, {
+      createProc: () => proc, discoverAgyMcps: () => [],
+    })
+    try {
+      const res = await bridge.createLanguageModel("gemini-4-neon").doStream({
+        prompt, headers: { "x-opencode-session-id": "setup-auth", "x-opencode-request-kind": "primary" },
+      } as any)
+      expect((await readAllParts(res.stream)).at(-1)?.finishReason?.raw).toBe("agy_auth_failed")
+      expect(proc.promptCalls).toHaveLength(0)
+    } finally { await bridge.disposeAll() }
+  })
+})
+
+
+describe("Acknowledged and serialized ACP modes", () => {
+  const prompt = [{ role: "user", content: [{ type: "text", text: "Mode test" }] }]
+  const request = (id: string) => ({
+    prompt, headers: { "x-opencode-session-id": id, "x-opencode-request-kind": "primary" },
+  } as any)
+
+  test("advertised modes are read from modes or config options", () => {
+    expect(extractAdvertisedModes({ modes: { availableModes: [{ id: "plan" }, { id: "default" }, { id: "turbo" }] } }))
+      .toEqual(["plan", "default"])
+    expect(extractAdvertisedModes({ configOptions: [{ id: "mode", options: [{ value: "auto" }, { value: "default" }] }] }))
+      .toEqual(["auto", "default"])
+    expect(extractAdvertisedModes({})).toBeUndefined()
+  })
+
+  test("startup explicitly applies default and stops before a prompt when mode is refused", async () => {
+    const { ctx } = makeMockCtx()
+    const proc = makeFakeProc({ onSetMode: () => { throw new Error("mode rejected") } })
+    const bridge = new SessionBridgeManager(ctx, "/tmp/acp-enhancements-test", undefined, {
+      pluginConfig: resolvePluginConfig({ defaultMode: "default" }, {}),
+      createProc: () => proc, discoverAgyMcps: () => [],
+    })
+    try {
+      const out = await bridge.createLanguageModel("gemini-4-neon").doStream(request("mode-refused"))
+      expect((await readAllParts(out.stream)).at(-1)?.finishReason?.raw).toBe("agy_start_failed")
+      expect(proc.setModeCalls).toEqual([{ sid: "acp-sess-1", mode: "default" }])
+      expect(proc.promptCalls).toHaveLength(0)
+      expect(bridge.getState("mode-refused").connected).toBe(false)
+    } finally { await bridge.disposeAll() }
+  })
+
+  test("unadvertised Auto falls back only to acknowledged Ask and remains visible", async () => {
+    const { ctx } = makeMockCtx()
+    const proc = makeFakeProc({ onNewSession: () => ({
+      sessionId: "mode-capability", modes: { availableModes: [{ id: "default" }, { id: "plan" }] },
+    }) })
+    const bridge = new SessionBridgeManager(ctx, "/tmp/acp-enhancements-test", undefined, {
+      createProc: () => proc, discoverAgyMcps: () => [],
+    })
+    try {
+      const lm = bridge.createLanguageModel("gemini-4-neon")
+      await readAllParts((await lm.doStream(request("mode-capability"))).stream)
+      expect(proc.setModeCalls.map((call: any) => call.mode)).toEqual(["default"])
+      expect(bridge.getState("mode-capability").mode).toBe("default")
+      const state = await bridge.setMode("mode-capability", "auto")
+      expect(state.mode).toBe("default")
+      expect(state.lastError).toContain('did not advertise "auto"')
+      expect(proc.setModeCalls).toHaveLength(1)
+    } finally { await bridge.disposeAll() }
+  })
+
+  test("a failed live mode change preserves the last acknowledged mode and disconnects", async () => {
+    const { ctx } = makeMockCtx()
+    const proc = makeFakeProc()
+    const bridge = new SessionBridgeManager(ctx, "/tmp/acp-enhancements-test", undefined, {
+      createProc: () => proc, discoverAgyMcps: () => [],
+    })
+    try {
+      await readAllParts((await bridge.createLanguageModel("gemini-4-neon").doStream(request("mode-failure"))).stream)
+      proc.setMode = async () => { throw new Error("mode refused") }
+      const state = await bridge.setMode("mode-failure", "plan")
+      expect(state.mode).toBe("auto")
+      expect(state.connected).toBe(false)
+      expect(state.lastError).toContain("did not acknowledge")
+    } finally { await bridge.disposeAll() }
+  })
+
+  test("concurrent live mode selections settle in invocation order", async () => {
+    const { ctx } = makeMockCtx()
+    const proc = makeFakeProc()
+    const bridge = new SessionBridgeManager(ctx, "/tmp/acp-enhancements-test", undefined, {
+      createProc: () => proc, discoverAgyMcps: () => [],
+    })
+    try {
+      await readAllParts((await bridge.createLanguageModel("gemini-4-neon").doStream(request("mode-serial"))).stream)
+      const original = proc.setMode
+      const entered = Promise.withResolvers<void>()
+      const release = Promise.withResolvers<void>()
+      proc.setMode = async (sid: string, mode: string) => {
+        await original(sid, mode)
+        if (mode === "plan") { entered.resolve(); await release.promise }
+      }
+      const first = bridge.setMode("mode-serial", "plan")
+      await entered.promise
+      const second = bridge.setMode("mode-serial", "accept-edits")
+      await Promise.resolve()
+      expect(bridge.getState("mode-serial").mode).toBe("auto")
+      expect(proc.setModeCalls.map((call: any) => call.mode)).toEqual(["auto", "plan"])
+      release.resolve()
+      expect((await first).mode).toBe("plan")
+      expect((await second).mode).toBe("accept-edits")
+      expect(proc.setModeCalls.map((call: any) => call.mode)).toEqual(["auto", "plan", "accept-edits"])
+    } finally { await bridge.disposeAll() }
   })
 })

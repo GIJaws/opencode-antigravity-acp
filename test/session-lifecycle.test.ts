@@ -462,11 +462,11 @@ test.each(["model", "config-model", "thought-level", "mode", "prompt"] as const)
         proc.setModel.mockRejectedValueOnce(MISSING_SESSION)
         break
       case "config-model":
-        proc.setModel.mockRejectedValueOnce(new Error("unsupported combined model ID"))
+        proc.setModel.mockRejectedValueOnce(Object.assign(new Error("unsupported combined model ID"), { acpCode: -32602 }))
         proc.setConfigOption.mockRejectedValueOnce(MISSING_SESSION)
         break
       case "thought-level":
-        proc.setModel.mockRejectedValueOnce(new Error("unsupported combined model ID"))
+        proc.setModel.mockRejectedValueOnce(Object.assign(new Error("unsupported combined model ID"), { acpCode: -32602 }))
         proc.setConfigOption.mockResolvedValueOnce(undefined).mockRejectedValueOnce(MISSING_SESSION)
         break
       case "mode":

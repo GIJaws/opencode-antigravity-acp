@@ -115,6 +115,39 @@ export function selectAcpAllowOption(options: readonly AcpPermissionOption[]): A
   return options.find((option) => option.kind === "allow_once")
 }
 
+export class AcpModeAckError extends Error {
+  readonly acpCode?: unknown
+  readonly acpData?: unknown
+  constructor(mode: string, cause?: unknown) {
+    super(`Antigravity did not acknowledge mode "${mode}"; the session was stopped.`, { cause })
+    this.name = "AcpModeAckError"
+    const rpc = cause as { acpCode?: unknown; acpData?: unknown } | null | undefined
+    this.acpCode = rpc?.acpCode
+    this.acpData = rpc?.acpData
+  }
+}
+
+/** ACP accepts an empty object acknowledgement. Any explicit mode must match. */
+export function isModeAck(value: unknown, mode: string): boolean {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false
+  const ack = value as { currentModeId?: unknown; modeId?: unknown; modes?: { currentModeId?: unknown } }
+  return [ack.currentModeId, ack.modeId, ack.modes?.currentModeId].every(
+    (id) => id === undefined || id === mode,
+  )
+}
+
+export class AcpExitedError extends Error {
+  constructor(code: number | null, signal: NodeJS.Signals | null, tail: string) {
+    super(`agy acp exited unexpectedly (code=${code}, signal=${signal})${tail ? `\n${tail}` : ""}`)
+    this.name = "AcpExitedError"
+  }
+}
+
+export function isStructuredQuotaError(err: unknown): boolean {
+  const data = (err as { acpData?: unknown } | null | undefined)?.acpData
+  return !!data && typeof data === "object" && (data as { status?: unknown }).status === "RESOURCE_EXHAUSTED"
+}
+
 export function isAcpSessionNotFound(error: unknown): boolean {
   return typeof error === "object" && error !== null && "acpCode" in error && error.acpCode === -32002
 }
@@ -863,9 +896,7 @@ export class AcpProcess {
       this.closed = true
       const tail = this.stderrLines.join("\n")
       this.failAllPending(
-        new Error(
-          `agy acp exited unexpectedly (code=${code}, signal=${signal})${tail ? `\n${tail}` : ""}`,
-        ),
+        new AcpExitedError(code, signal, tail),
       )
       this.notifyExit(code, signal, tail)
     })
@@ -874,9 +905,7 @@ export class AcpProcess {
       this.closed = true
       const tail = this.stderrLines.join("\n")
       this.failAllPending(
-        new Error(
-          `agy acp exited unexpectedly (code=${code}, signal=${signal})${tail ? `\n${tail}` : ""}`,
-        ),
+        new AcpExitedError(code, signal, tail),
       )
       this.notifyExit(code, signal, tail)
     })
@@ -1244,8 +1273,10 @@ export class AcpProcess {
     return this.request("session/set_model", { sessionId, modelId }, 10_000)
   }
 
-  setMode(sessionId: string, modeId: string): Promise<any> {
-    return this.request("session/set_mode", { sessionId, modeId }, 10_000)
+  async setMode(sessionId: string, modeId: string): Promise<any> {
+    const result = await this.request("session/set_mode", { sessionId, modeId }, 10_000)
+    if (!isModeAck(result, modeId)) throw new AcpModeAckError(modeId)
+    return result
   }
 
   setConfigOption(sessionId: string, configId: string, value: string): Promise<any> {
