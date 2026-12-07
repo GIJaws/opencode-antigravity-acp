@@ -324,7 +324,7 @@ describe("SessionBridgeManager subagent transcript progress & Code Mode preferen
       process.env.HOME = home
       const model = bridge.createLanguageModel("gemini-4-neon")
       const { stream } = await model.doStream({
-        headers: { "x-opencode-session-id": "ses-transcript-progress" },
+        headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-transcript-progress" },
         prompt: [{ role: "user", content: [{ type: "text", text: "inspect" }] }],
       })
       const reader = stream.getReader()
@@ -448,7 +448,7 @@ describe("SessionBridgeManager subagent transcript progress & Code Mode preferen
         (
           await lm.doStream({
             prompt: [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
-            headers: { "x-opencode-session-id": sidCode },
+            headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sidCode },
           } as any)
         ).stream,
       )
@@ -467,7 +467,7 @@ describe("SessionBridgeManager subagent transcript progress & Code Mode preferen
         (
           await lm.doStream({
             prompt: [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
-            headers: { "x-opencode-session-id": sidNoSubagent },
+            headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sidNoSubagent },
           } as any)
         ).stream,
       )
@@ -488,7 +488,7 @@ describe("SessionBridgeManager subagent transcript progress & Code Mode preferen
         (
           await lm.doStream({
             prompt: [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
-            headers: { "x-opencode-session-id": sidPure },
+            headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sidPure },
           } as any)
         ).stream,
       )

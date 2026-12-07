@@ -426,7 +426,7 @@ describe("SessionBridgeManager interrupted-turn SQLite fallback & normal turn fa
       const lm = bridge.createLanguageModel("gemini-4-neon")
       const res = await lm.doStream({
         prompt: [{ role: "user", content: [{ type: "text", text: "work on task" }] }],
-        headers: { "x-opencode-session-id": "ses-steer-usage" },
+        headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-steer-usage" },
       } as any)
 
       const partsPromise = readAllParts(res.stream)
@@ -495,7 +495,7 @@ describe("SessionBridgeManager interrupted-turn SQLite fallback & normal turn fa
       const lm = bridge.createLanguageModel("gemini-4-neon")
       const res = await lm.doStream({
         prompt: [{ role: "user", content: [{ type: "text", text: "long run" }] }],
-        headers: { "x-opencode-session-id": "ses-dispose-usage" },
+        headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-dispose-usage" },
       } as any)
       const partsPromise = readAllParts(res.stream)
       await new Promise((r) => setTimeout(r, 10))
@@ -541,7 +541,7 @@ describe("SessionBridgeManager interrupted-turn SQLite fallback & normal turn fa
     const lmFail = bridgeFail.createLanguageModel("gemini-4-neon")
     const resFail = await lmFail.doStream({
       prompt: [{ role: "user", content: [{ type: "text", text: "long run" }] }],
-      headers: { "x-opencode-session-id": "ses-dispose-fail" },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-dispose-fail" },
     } as any)
     const partsFailPromise = readAllParts(resFail.stream)
     await new Promise((r) => setTimeout(r, 10))
@@ -593,7 +593,7 @@ describe("SessionBridgeManager interrupted-turn SQLite fallback & normal turn fa
       const lm = bridge.createLanguageModel("gemini-4-neon")
       const res = await lm.doStream({
         prompt: [{ role: "user", content: [{ type: "text", text: "hi" }] }],
-        headers: { "x-opencode-session-id": "ses-normal-usage" },
+        headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-normal-usage" },
       } as any)
       const parts = await readAllParts(res.stream)
       const finish = parts.find((p) => p.type === "finish")
@@ -670,7 +670,7 @@ describe("SessionBridgeManager interrupted-turn SQLite fallback & normal turn fa
       const lm = bridge.createLanguageModel("gemini-4-neon")
       const res = await lm.doStream({
         prompt: [{ role: "user", content: [{ type: "text", text: "go" }] }],
-        headers: { "x-opencode-session-id": "ses-404-additive" },
+        headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-404-additive" },
       } as any)
       const parts = await readAllParts(res.stream)
       const finish = parts.find((p) => p.type === "finish")
@@ -932,7 +932,7 @@ describe("Live-session <conversation-checkpoint> stripping & incremental relay s
         (
           await lm.doStream({
             prompt: [{ role: "user", content: [{ type: "text", text: turn1Checkpoint }] }],
-            headers: { "x-opencode-session-id": "ses-cp-live" },
+            headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-cp-live" },
           } as any)
         ).stream,
       )
@@ -945,7 +945,7 @@ describe("Live-session <conversation-checkpoint> stripping & incremental relay s
         (
           await lm.doStream({
             prompt: [{ role: "user", content: [{ type: "text", text: turn2Checkpoint }] }],
-            headers: { "x-opencode-session-id": "ses-cp-live" },
+            headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-cp-live" },
           } as any)
         ).stream,
       )
@@ -1083,7 +1083,7 @@ describe("Live-session <conversation-checkpoint> stripping & incremental relay s
         (
           await lm.doStream({
             prompt: [{ role: "user", content: [{ type: "text", text: "run steps" }] }],
-            headers: { "x-opencode-session-id": sid },
+            headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
           } as any)
         ).stream,
       )
@@ -1113,7 +1113,7 @@ describe("Live-session <conversation-checkpoint> stripping & incremental relay s
                 ],
               },
             ],
-            headers: { "x-opencode-session-id": sid },
+            headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
           } as any)
         ).stream,
       )
@@ -1143,7 +1143,7 @@ describe("Live-session <conversation-checkpoint> stripping & incremental relay s
                 ],
               },
             ],
-            headers: { "x-opencode-session-id": sid },
+            headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
           } as any)
         ).stream,
       )
@@ -1277,7 +1277,7 @@ describe("Live-session <conversation-checkpoint> stripping & incremental relay s
         (
           await lm.doStream({
             prompt: [{ role: "user", content: [{ type: "text", text: "go" }] }],
-            headers: { "x-opencode-session-id": sid },
+            headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
           } as any)
         ).stream,
       )
@@ -1302,7 +1302,7 @@ describe("Live-session <conversation-checkpoint> stripping & incremental relay s
                 ],
               },
             ],
-            headers: { "x-opencode-session-id": sid },
+            headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
           } as any)
         ).stream,
       )

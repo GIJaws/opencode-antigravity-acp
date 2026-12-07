@@ -410,7 +410,7 @@ describe("Turbo mode, sandbox, --add-dir, and current_mode_update", () => {
       await readAllParts(
         (
           await lm.doStream({
-            headers: { "x-opencode-session-id": "ses-turbo" },
+            headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-turbo" },
             prompt: [{ role: "user", content: [{ type: "text", text: "hi" }] }],
           } as any)
         ).stream,
@@ -455,7 +455,7 @@ describe("Turbo mode, sandbox, --add-dir, and current_mode_update", () => {
 
     try {
       const lm = bridge.createLanguageModel("gemini-4-neon")
-      const headers = { "x-opencode-session-id": "ses-switch-turbo" }
+      const headers = { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-switch-turbo" }
       const turn1Prompt = [{ role: "user", content: [{ type: "text", text: "first message" }] }]
       await readAllParts((await lm.doStream({ headers, prompt: turn1Prompt } as any)).stream)
       expect(spawnOpts[0].dangerouslySkipPermissions).toBe(false)
@@ -505,7 +505,7 @@ describe("Turbo mode, sandbox, --add-dir, and current_mode_update", () => {
       await readAllParts(
         (
           await lm.doStream({
-            headers: { "x-opencode-session-id": "ses-mode-sync" },
+            headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-mode-sync" },
             prompt: [{ role: "user", content: [{ type: "text", text: "hello" }] }],
           } as any)
         ).stream,
@@ -547,7 +547,7 @@ describe("Turbo mode, sandbox, --add-dir, and current_mode_update", () => {
 
     try {
       const lm = bridge.createLanguageModel("gemini-4-neon")
-      const headers = { "x-opencode-session-id": "ses-turbo-plan-exit" }
+      const headers = { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-turbo-plan-exit" }
       await readAllParts(
         (
           await lm.doStream({
@@ -620,7 +620,7 @@ describe("Custom MCP passthrough and lifecycle hooks", () => {
       await readAllParts(
         (
           await lm.doStream({
-            headers: { "x-opencode-session-id": "ses-mcp" },
+            headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-mcp" },
             prompt: [{ role: "user", content: [{ type: "text", text: "hi" }] }],
           } as any)
         ).stream,
@@ -643,7 +643,7 @@ describe("Custom MCP passthrough and lifecycle hooks", () => {
       await readAllParts(
         (
           await lm.doStream({
-            headers: { "x-opencode-session-id": "ses-mcp" },
+            headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-mcp" },
             prompt: [
               { role: "user", content: [{ type: "text", text: "hi" }] },
               {
@@ -1140,7 +1140,7 @@ describe("Custom MCP passthrough and lifecycle hooks", () => {
       })
 
       const lm = bridge.createLanguageModel("gemini-4-neon")
-      const headers = { "x-opencode-session-id": "ses-modes" }
+      const headers = { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-modes" }
       await readAllParts(
         (
           await lm.doStream({
@@ -1333,7 +1333,7 @@ describe("Custom MCP passthrough and lifecycle hooks", () => {
       await readAllParts(
         (
           await lm.doStream({
-            headers: { "x-opencode-session-id": "ses-relay-dedup" },
+            headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-relay-dedup" },
             prompt: [{ role: "user", content: [{ type: "text", text: "turn 1" }] }],
           } as any)
         ).stream,
@@ -1351,7 +1351,7 @@ describe("Custom MCP passthrough and lifecycle hooks", () => {
       await readAllParts(
         (
           await lm.doStream({
-            headers: { "x-opencode-session-id": "ses-relay-dedup" },
+            headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-relay-dedup" },
             prompt: [
               { role: "user", content: [{ type: "text", text: "turn 1" }] },
               {
@@ -1477,7 +1477,7 @@ describe("Custom MCP passthrough and lifecycle hooks", () => {
       await readAllParts(
         (
           await lm.doStream({
-            headers: { "x-opencode-session-id": pureSid },
+            headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": pureSid },
             prompt: [{ role: "user", content: [{ type: "text", text: "pure turn 1" }] }],
           } as any)
         ).stream,
@@ -1507,7 +1507,7 @@ describe("Custom MCP passthrough and lifecycle hooks", () => {
       await readAllParts(
         (
           await lm.doStream({
-            headers: { "x-opencode-session-id": pureSid },
+            headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": pureSid },
             prompt: [
               { role: "user", content: [{ type: "text", text: "pure turn 1" }] },
               {
@@ -1566,7 +1566,7 @@ describe("Custom MCP passthrough and lifecycle hooks", () => {
       await readAllParts(
         (
           await lm.doStream({
-            headers: { "x-opencode-session-id": codeSid },
+            headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": codeSid },
             prompt: [{ role: "user", content: [{ type: "text", text: "code mode turn" }] }],
           } as any)
         ).stream,
@@ -1726,7 +1726,7 @@ describe("Custom MCP passthrough and lifecycle hooks", () => {
       await readAllParts(
         (
           await lm.doStream({
-            headers: { "x-opencode-session-id": sid },
+            headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
             prompt: [{ role: "user", content: [{ type: "text", text: "turn 1" }] }],
           } as any)
         ).stream,
@@ -1793,7 +1793,7 @@ describe("Custom MCP passthrough and lifecycle hooks", () => {
       await readAllParts(
         (
           await lm.doStream({
-            headers: { "x-opencode-session-id": sid },
+            headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
             prompt: [
               { role: "user", content: [{ type: "text", text: "turn 1" }] },
               {

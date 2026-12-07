@@ -478,7 +478,7 @@ describe("SessionBridgeManager cross-process lease integration", () => {
       ] as any
       const res = await lm.doStream({
         prompt,
-        headers: { "x-opencode-session-id": SESSION_ID },
+        headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": SESSION_ID },
       } as any)
       const parts = await readAllParts(res.stream)
       expect(parts.find((p) => p.type === "finish")?.finishReason?.unified).toBe("stop")
@@ -552,7 +552,7 @@ describe("SessionBridgeManager cross-process lease integration", () => {
       const lm = bridge.createLanguageModel("gemini-4-neon")
       const turnRes = await lm.doStream({
         prompt: [{ role: "user", content: [{ type: "text", text: "Hello after soft reset" }] }],
-        headers: { "x-opencode-session-id": "ses-fail-resume" },
+        headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-fail-resume" },
       } as any)
       await readAllParts(turnRes.stream)
       const secondId = bridge.getState("ses-fail-resume").acpSessionId!

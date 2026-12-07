@@ -1597,6 +1597,28 @@ export function buildLocalCompactionSummary(
   return `${header}\n\n${kept.join("\n\n")}`
 }
 
+/** Terminal refusal before dispatch: session.generate does not consult the retry hook.
+ * Match the AI SDK API-call error shape so OpenCode classifies this as invalid-request.
+ */
+export class AntigravityAcpAuxiliaryDisabledError extends Error {
+  readonly statusCode = 400
+  readonly isRetryable = false
+  readonly url = "acp://antigravity-acp"
+  readonly requestBodyValues = {}
+
+  constructor(readonly requestKind: string, readonly hadSessionID: boolean) {
+    super(
+      "Antigravity ACP only supports primary requests with a session ID. " +
+      "Use a separate authorised model for auxiliary or sessionless generation.",
+    )
+    this.name = "AntigravityAcpAuxiliaryDisabledError"
+    Object.defineProperty(this, Symbol.for("vercel.ai.error.AI_APICallError"), {
+      value: true,
+      enumerable: false,
+    })
+  }
+}
+
 /**
  * Identifies Antigravity ACP errors that must not be automatically retried by
  * OpenCode's outer retry loop (quota/rate limits, auth/permission denials,
@@ -1604,6 +1626,7 @@ export function buildLocalCompactionSummary(
  */
 export function isNonRetryableAcpError(error: unknown): boolean {
   if (!error) return false
+  if (error instanceof AntigravityAcpAuxiliaryDisabledError) return true
   if (isAcpSessionNotFound(error)) return true
   const parts: string[] = []
   if (typeof error === "string") {
@@ -1633,7 +1656,7 @@ export function isNonRetryableAcpError(error: unknown): boolean {
   return (
     API_ERROR_ABORT_PATTERN.test(combined) ||
     /\(ACP code -32002\)/.test(combined) ||
-    /AgyNotFoundError|PluginDisposedError|not found.*agy|ENOENT|quota|rate.?limit|usage.?limit|\b429\b|\b403\b|unauthorized|unauthenticated/i.test(
+    /AntigravityAcpAuxiliaryDisabledError|AgyNotFoundError|PluginDisposedError|not found.*agy|ENOENT|quota|rate.?limit|usage.?limit|\b429\b|\b403\b|unauthorized|unauthenticated/i.test(
       combined,
     )
   )

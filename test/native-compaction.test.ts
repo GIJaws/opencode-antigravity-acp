@@ -354,7 +354,7 @@ describe("SessionBridgeManager native /compact integration and anti-loop protect
       const model = bridge.createLanguageModel("gemini-4-neon")
       const { stream } = await model.doStream({
         prompt: [{ role: "user", content: [{ type: "text", text: "Do work" }] }],
-        headers: { "x-opencode-session-id": "ses-live" },
+        headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-live" },
       } as any)
       await readAllParts(stream)
       expect(bridge.getState("ses-live").contextUsage?.used).toBe(475_000)
@@ -384,7 +384,7 @@ describe("SessionBridgeManager native /compact integration and anti-loop protect
       // After a new user prompt, compact runs again
       const { stream: stream2 } = await model.doStream({
         prompt: [{ role: "user", content: [{ type: "text", text: "Next task" }] }],
-        headers: { "x-opencode-session-id": "ses-live" },
+        headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-live" },
       } as any)
       await readAllParts(stream2)
 
@@ -511,7 +511,7 @@ describe("SessionBridgeManager native /compact integration and anti-loop protect
       // Step 1: initial prompt emits tool-call #1 with full 471K context usage
       const { stream: s1 } = await model.doStream({
         prompt: [{ role: "user", content: [{ type: "text", text: "Run multi-step task" }] }],
-        headers: { "x-opencode-session-id": "ses-relay" },
+        headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-relay" },
       } as any)
       const parts1 = await readAllParts(s1)
       const toolCall1 = parts1.find((p) => p.type === "tool-call")
@@ -548,7 +548,7 @@ describe("SessionBridgeManager native /compact integration and anti-loop protect
             content: [{ type: "tool-result", toolCallId: toolCall1.toolCallId, toolName: "execute", output: { type: "text", value: "ok1" } }],
           },
         ],
-        headers: { "x-opencode-session-id": "ses-relay" },
+        headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-relay" },
       } as any)
       const parts2 = await readAllParts(s2)
       const toolCall2 = parts2.find((p) => p.type === "tool-call")
@@ -573,7 +573,7 @@ describe("SessionBridgeManager native /compact integration and anti-loop protect
             content: [{ type: "tool-result", toolCallId: toolCall2.toolCallId, toolName: "execute", output: { type: "text", value: "ok2" } }],
           },
         ],
-        headers: { "x-opencode-session-id": "ses-relay" },
+        headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-relay" },
       } as any)
       const { stream: s3 } = await stream3Promise
       // Let the ACP prompt complete
@@ -594,7 +594,7 @@ describe("SessionBridgeManager native /compact integration and anti-loop protect
       const followUpPromise = model
         .doStream({
           prompt: [{ role: "user", content: [{ type: "text", text: "Follow-up after compact" }] }],
-          headers: { "x-opencode-session-id": "ses-relay" },
+          headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-relay" },
         } as any)
         .then(async ({ stream }) => {
           const parts = await readAllParts(stream)
@@ -640,7 +640,7 @@ describe("SessionBridgeManager native /compact integration and anti-loop protect
       const model = bridge.createLanguageModel("gemini-4-neon")
       const { stream: s1 } = await model.doStream({
         prompt: [{ role: "user", content: [{ type: "text", text: "Turn 1 on old agy" }] }],
-        headers: { "x-opencode-session-id": "ses-old" },
+        headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-old" },
       } as any)
       await readAllParts(s1)
       expect(harness.newSessionCalls).toEqual([1])
@@ -668,7 +668,7 @@ describe("SessionBridgeManager native /compact integration and anti-loop protect
             ],
           },
         ],
-        headers: { "x-opencode-session-id": "ses-old" },
+        headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-old" },
       } as any)
       await readAllParts(s2)
       expect(harness.newSessionCalls).toEqual([1, 2])
@@ -701,7 +701,7 @@ describe("SessionBridgeManager native /compact integration and anti-loop protect
       const model = bridge.createLanguageModel("gemini-4-neon")
       const { stream } = await model.doStream({
         prompt: [{ role: "user", content: [{ type: "text", text: "Hello" }] }],
-        headers: { "x-opencode-session-id": "ses-no-cmd" },
+        headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-no-cmd" },
       } as any)
       await readAllParts(stream)
 
@@ -784,7 +784,7 @@ describe("SessionBridgeManager native /compact integration and anti-loop protect
       const model = bridge.createLanguageModel("gemini-4-neon")
       const { stream } = await model.doStream({
         prompt: [{ role: "user", content: [{ type: "text", text: "Start" }] }],
-        headers: { "x-opencode-session-id": "ses-fail" },
+        headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-fail" },
       } as any)
       await readAllParts(stream)
 
@@ -890,7 +890,7 @@ describe("SessionBridgeManager native /compact integration and anti-loop protect
 
       const { stream: s1 } = await model.doStream({
         prompt: [{ role: "user", content: [{ type: "text", text: "Work on old agy" }] }],
-        headers: { "x-opencode-session-id": "ses-old-relay" },
+        headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-old-relay" },
       } as any)
       const parts1 = await readAllParts(s1)
       const tc1 = parts1.find((p) => p.type === "tool-call")
@@ -915,7 +915,7 @@ describe("SessionBridgeManager native /compact integration and anti-loop protect
             content: [{ type: "tool-result", toolCallId: tc1.toolCallId, toolName: "execute", output: { type: "text", value: "ok" } }],
           },
         ],
-        headers: { "x-opencode-session-id": "ses-old-relay" },
+        headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-old-relay" },
       } as any)
       await new Promise((r) => setTimeout(r, 15))
       finishMainPrompt()
@@ -939,7 +939,7 @@ describe("SessionBridgeManager native /compact integration and anti-loop protect
             ],
           },
         ],
-        headers: { "x-opencode-session-id": "ses-old-relay" },
+        headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-old-relay" },
       } as any)
       const parts3 = await readAllParts(s3)
       expect(parts3.some((p) => p.type === "text-delta" && p.delta === "rotated-ok")).toBe(true)
@@ -1040,7 +1040,7 @@ describe("SessionBridgeManager native /compact integration and anti-loop protect
       // preserves output/reasoning tokens, and still updates live UI contextUsage.
       const { stream: s1 } = await model.doStream({
         prompt: [{ role: "user", content: [{ type: "text", text: "Analyze both JSON exports" }] }],
-        headers: { "x-opencode-session-id": "ses-proactive-500k" },
+        headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-proactive-500k" },
       } as any)
       const parts1 = await readAllParts(s1)
       const tc1 = parts1.find((p) => p.type === "tool-call")
@@ -1077,7 +1077,7 @@ describe("SessionBridgeManager native /compact integration and anti-loop protect
             ],
           },
         ],
-        headers: { "x-opencode-session-id": "ses-proactive-500k" },
+        headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-proactive-500k" },
       } as any)
       await new Promise((r) => setTimeout(r, 15))
       finishMainPrompt()
@@ -1172,7 +1172,7 @@ describe("SessionBridgeManager native /compact integration and anti-loop protect
 
       const { stream: s1 } = await model.doStream({
         prompt: [{ role: "user", content: [{ type: "text", text: "Go" }] }],
-        headers: { "x-opencode-session-id": "ses-proactive-empty-tail" },
+        headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-proactive-empty-tail" },
       } as any)
       const parts1 = await readAllParts(s1)
       const tc1 = parts1.find((p) => p.type === "tool-call")
@@ -1188,7 +1188,7 @@ describe("SessionBridgeManager native /compact integration and anti-loop protect
             content: [{ type: "tool-result", toolCallId: tc1.toolCallId, toolName: "execute", output: { type: "text", value: "ok" } }],
           },
         ],
-        headers: { "x-opencode-session-id": "ses-proactive-empty-tail" },
+        headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-proactive-empty-tail" },
       } as any)
       await new Promise((r) => setTimeout(r, 15))
       finishMainPrompt()
@@ -1266,7 +1266,7 @@ describe("SessionBridgeManager native /compact integration and anti-loop protect
       // Step 1: emits relayed tool call
       const { stream: s1 } = await model.doStream({
         prompt: [{ role: "user", content: [{ type: "text", text: "Analyze exports" }] }],
-        headers: { "x-opencode-session-id": "ses-v2-midcompact" },
+        headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-v2-midcompact" },
       } as any)
       const parts1 = await readAllParts(s1)
       const tc1 = parts1.find((p) => p.type === "tool-call")
@@ -1318,7 +1318,7 @@ describe("SessionBridgeManager native /compact integration and anti-loop protect
 
       const { stream: s2 } = await model.doStream({
         prompt: checkpointPrompt,
-        headers: { "x-opencode-session-id": "ses-v2-midcompact" },
+        headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-v2-midcompact" },
       } as any)
       await new Promise((r) => setTimeout(r, 15))
       finishMainPrompt()
@@ -1406,7 +1406,7 @@ describe("SessionBridgeManager native /compact integration and anti-loop protect
 
       const { stream: s1 } = await model.doStream({
         prompt: [{ role: "user", content: [{ type: "text", text: "Analyze file A" }] }],
-        headers: { "x-opencode-session-id": "ses-v2-midcompact-steer" },
+        headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-v2-midcompact-steer" },
       } as any)
       const parts1 = await readAllParts(s1)
       const tc1 = parts1.find((p) => p.type === "tool-call")
@@ -1456,7 +1456,7 @@ describe("SessionBridgeManager native /compact integration and anti-loop protect
 
       const { stream: s2 } = await model.doStream({
         prompt: steerAfterCheckpointPrompt,
-        headers: { "x-opencode-session-id": "ses-v2-midcompact-steer" },
+        headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-v2-midcompact-steer" },
       } as any)
       const parts2 = await readAllParts(s2)
 

@@ -4,6 +4,8 @@ import type { AcpProcessOptions, AcpSessionUpdate } from "../src/acp-client.js"
 import { resolvePluginConfig } from "../src/config.js"
 import {
   ACP_PROVIDER_ID,
+  AntigravityAcpAuxiliaryDisabledError,
+  isNonRetryableAcpError,
   OPENCODE_TOOL_MEDIA_PLACEHOLDER,
   OPENCODE_TOOL_MEDIA_USER_PREFIX,
   TEXT_ONLY_HANDOFF_HEADER,
@@ -574,7 +576,7 @@ describe("Item 4: oc relay tool-result image passthrough & steer guard", () => {
     const lm = bridge.createLanguageModel("gemini-4-neon")
     const step1 = await lm.doStream({
       prompt: [{ role: "user", content: [{ type: "text", text: "Take screenshot" }] }],
-      headers: { "x-opencode-session-id": sid },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
     } as any)
     const parts1 = await readAllParts(step1.stream)
     const toolCallPart = parts1.find((p) => p.type === "tool-call")
@@ -623,7 +625,7 @@ describe("Item 4: oc relay tool-result image passthrough & steer guard", () => {
           ],
         },
       ],
-      headers: { "x-opencode-session-id": sid },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
     } as any)
     const parts2 = await readAllParts(step2.stream)
     const finalText = parts2
@@ -662,7 +664,7 @@ describe("Item 1 & 2: session.revert.committed and session.moved lifecycle align
     const lm = bridge.createLanguageModel("gemini-4-neon")
     const r1 = await lm.doStream({
       prompt: [{ role: "user", content: [{ type: "text", text: "Turn 1" }] }],
-      headers: { "x-opencode-session-id": sid },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
     } as any)
     await readAllParts(r1.stream)
 
@@ -687,7 +689,7 @@ describe("Item 1 & 2: session.revert.committed and session.moved lifecycle align
         },
         { role: "user", content: [{ type: "text", text: "Turn 2 after revert" }] },
       ],
-      headers: { "x-opencode-session-id": sid },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
     } as any)
     await readAllParts(r2.stream)
 
@@ -732,7 +734,7 @@ describe("Item 1 & 2: session.revert.committed and session.moved lifecycle align
     const lm = bridge.createLanguageModel("gemini-4-neon")
     const r1 = await lm.doStream({
       prompt: [{ role: "user", content: [{ type: "text", text: "Init in main" }] }],
-      headers: { "x-opencode-session-id": sid },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
     } as any)
     await readAllParts(r1.stream)
     expect(procs.length).toBe(1)
@@ -760,7 +762,7 @@ describe("Item 1 & 2: session.revert.committed and session.moved lifecycle align
         },
         { role: "user", content: [{ type: "text", text: "Continue in worktree" }] },
       ],
-      headers: { "x-opencode-session-id": sid },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
     } as any)
     await readAllParts(r2.stream)
 
@@ -806,7 +808,7 @@ describe("Item 5: child-session idle & archived proc reclamation", () => {
       (
         await lm.doStream({
           prompt: [{ role: "user", content: [{ type: "text", text: "Subtask" }] }],
-          headers: { "x-opencode-session-id": "ses-child" },
+          headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-child" },
         } as any)
       ).stream,
     )
@@ -814,7 +816,7 @@ describe("Item 5: child-session idle & archived proc reclamation", () => {
       (
         await lm.doStream({
           prompt: [{ role: "user", content: [{ type: "text", text: "Main task" }] }],
-          headers: { "x-opencode-session-id": "ses-main" },
+          headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-main" },
         } as any)
       ).stream,
     )
@@ -840,7 +842,7 @@ describe("Item 5: child-session idle & archived proc reclamation", () => {
       (
         await lm.doStream({
           prompt: [{ role: "user", content: [{ type: "text", text: "Follow-up" }] }],
-          headers: { "x-opencode-session-id": "ses-child" },
+          headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-child" },
         } as any)
       ).stream,
     )
@@ -897,7 +899,7 @@ describe("Item 5: child-session idle & archived proc reclamation", () => {
       (
         await lm.doStream({
           prompt: [{ role: "user", content: [{ type: "text", text: "Turn 1" }] }],
-          headers: { "x-opencode-session-id": sid },
+          headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
         } as any)
       ).stream,
     )
@@ -909,7 +911,7 @@ describe("Item 5: child-session idle & archived proc reclamation", () => {
     // Start Turn 2 while proc 1 is still mid-dispose: MUST wait for dispose-1-end before spawn-2!
     const turn2Promise = lm.doStream({
       prompt: [{ role: "user", content: [{ type: "text", text: "Turn 2" }] }],
-      headers: { "x-opencode-session-id": sid },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
     } as any)
     await new Promise((r) => setTimeout(r, 20))
     expect(events).toEqual(["spawn-1", "dispose-1-start"])
@@ -925,8 +927,8 @@ describe("Item 5: child-session idle & archived proc reclamation", () => {
   })
 })
 
-describe("Item 3: kind=generate and sessionless isolated execution", () => {
-  test("kind=generate runs in an ephemeral isolated proc concurrently without disturbing an active primary turn", async () => {
+describe("Primary-only ACP execution", () => {
+  test("kind=generate is refused without disturbing an active primary turn", async () => {
     const { ctx, storage } = makeMockCtx({ directory: "/tmp/repo-gen" })
     const procs: any[] = []
     const primaryGate = deferred<void>()
@@ -985,37 +987,12 @@ describe("Item 3: kind=generate and sessionless isolated execution", () => {
     const primaryReaderPromise = readAllParts(primaryStreamRes.stream)
     await waitUntil(() => primaryStarted)
 
-    // Fire `kind: "generate"` against the SAME sessionID while primary turn is active!
-    const genRes = await lm.doGenerate({
-      prompt: [
-        { role: "user", content: [{ type: "text", text: "Long task" }] },
-        {
-          role: "assistant",
-          content: [{ type: "text", text: "Working on it." }],
-          providerMetadata: { [ACP_PROVIDER_ID]: { acp: true } },
-        },
-        { role: "user", content: [{ type: "text", text: "Summarize status in 1 line" }] },
-      ],
-      headers: {
-        "x-opencode-session-id": sid,
-        "x-opencode-request-kind": "generate",
-      },
-    } as any)
-
-    expect(genRes.content).toEqual([
-      { type: "reasoning", text: "Thinking..." },
-      { type: "text", text: "Transient summary" },
-    ])
-
-    // Must have spawned a dedicated second proc with zero MCP servers and no turbo flag
-    expect(procs.length).toBe(2)
-    expect(procs[1].state.dangerouslySkipPermissions).toBe(false)
-    expect(procs[1].state.newSessionCalls).toEqual([{ cwd: "/tmp/repo-gen", mcpServers: [] }])
-    expect(procs[1].state.promptCalls[0].blocks[0].text).toContain(TEXT_ONLY_HANDOFF_HEADER)
-    expect(procs[1].state.promptCalls[0].blocks[1].text).toBe("Summarize status in 1 line")
-    // Ephemeral generate proc cleaned up immediately
-    await waitUntil(() => procs[1].state.disposed)
-    expect(procs[1].state.closeSessionCalls).toEqual(["acp-sess-1"])
+    // Reject auxiliary work before spawning another process or mutating the active turn.
+    await expect(lm.doGenerate({
+      prompt: [{ role: "user", content: [{ type: "text", text: "Summarize status" }] }],
+      headers: { "x-opencode-session-id": sid, "x-opencode-request-kind": "generate" },
+    } as any)).rejects.toBeInstanceOf(AntigravityAcpAuxiliaryDisabledError)
+    expect(procs.length).toBe(1)
 
     // Primary turn was completely untouched (no cancel, storage still points to primary session)
     expect(procs[0].state.cancelCalls).toEqual([])
@@ -1030,15 +1007,13 @@ describe("Item 3: kind=generate and sessionless isolated execution", () => {
         .join(""),
     ).toBe("Primary reply")
 
-    // Missing sessionID (stateless experimental.generate) also stays isolated and never creates "__default__"
-    const statelessRes = await lm.doGenerate({
+    await expect(lm.doGenerate({
       prompt: [{ role: "user", content: [{ type: "text", text: "Quick stateless question" }] }],
       headers: {},
-    } as any)
-    expect(statelessRes.content.some((c: any) => c.type === "text" && c.text === "Transient summary")).toBe(true)
+    } as any)).rejects.toBeInstanceOf(AntigravityAcpAuxiliaryDisabledError)
+    expect(procs.length).toBe(1)
     expect(bridge.hasSession("__default__")).toBe(false)
     expect(storage.has("antigravity-acp:session:__default__")).toBe(false)
-    await waitUntil(() => procs[2].state.disposed)
 
     await bridge.disposeAll()
   })
@@ -1112,7 +1087,7 @@ describe("Item 3: kind=generate and sessionless isolated execution", () => {
     await Effect.runPromise(Scope.close(scope, { _tag: "Success" } as any))
   })
 
-  test("auxiliary title/compaction requests stay isolated, startup abort cleans up promptly, and 429 fails fast", async () => {
+  test("local title hook remains available and non-primary requests fail closed", async () => {
     const { ctx, hooks } = makeMockCtx({ directory: "/tmp/repo-aux" })
     const scope = Effect.runSync(Scope.make())
     await Effect.runPromise(pluginDef.effect(ctx).pipe(Scope.provide(scope)))
@@ -1133,103 +1108,48 @@ describe("Item 3: kind=generate and sessionless isolated execution", () => {
     expect(titleInput.result).toBe("Image message")
     await Effect.runPromise(Scope.close(scope, { _tag: "Success" } as any))
 
-    // 1. Auxiliary `kind: "title"` must not interrupt an active primary turn
-    const procs: any[] = []
-    const primaryGate = deferred<void>()
-    let primaryActive = false
+    let spawned = 0
     const bridge = new SessionBridgeManager(ctx, "/tmp/repo-aux", resolvePluginConfig(undefined, {}), {
       discoverAgyMcps: () => [],
-      createProc: (procOpts) => {
-        const idx = procs.length
-        const p = makeFakeProc({
-          cwd: procOpts.cwd,
-          onUpdate: procOpts.onUpdate,
-          onPrompt: async (_sid, _blocks, _proc, emit) => {
-            if (idx === 0) {
-              primaryActive = true
-              emit({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Primary ok" } })
-              await primaryGate.promise
-              return { stopReason: "end_turn" }
-            }
-            if (idx === 1) {
-              emit({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Derived Title" } })
-              return { stopReason: "end_turn" }
-            }
-            if (idx === 3) {
-              // Simulate hung prompt after emitting 429 API error chunk
-              emit({
-                sessionUpdate: "agent_message_chunk",
-                content: { type: "text", text: "API error (attempt 1): RESOURCE_EXHAUSTED (code 429)" },
-              })
-              return await new Promise(() => {})
-            }
-            return { stopReason: "end_turn" }
-          },
-        })
-        if (idx === 2) {
-          // Simulate slow initialize() that rejects when disposed on abort
-          let rejectInit!: (err: Error) => void
-          p.initialize = () =>
-            new Promise((_res, rej) => {
-              rejectInit = rej
-            })
-          const origDispose = p.dispose
-          p.dispose = async () => {
-            await origDispose()
-            rejectInit?.(new Error("disposed"))
-          }
-        }
-        p.killImmediate = () => {
-          p.isClosed = true
-          p.state.disposed = true
-        }
-        procs.push(p)
-        return p
+      createProc: () => {
+        spawned++
+        throw new Error("Unexpected ACP spawn")
       },
     })
-
     const lm = bridge.createLanguageModel("gemini-4-neon")
-    const primaryRes = await lm.doStream({
-      prompt: [{ role: "user", content: [{ type: "text", text: "Primary work" }] }],
-      headers: { "x-opencode-session-id": "ses-aux", "x-opencode-request-kind": "primary" },
-    } as any)
-    const primaryPartsPromise = readAllParts(primaryRes.stream)
-    await waitUntil(() => primaryActive)
-
-    const titleRes = await lm.doGenerate({
-      prompt: [{ role: "user", content: [{ type: "text", text: "Name this chat" }] }],
-      headers: { "x-opencode-session-id": "ses-aux", "x-opencode-request-kind": "title" },
-    } as any)
-    expect(titleRes.content).toEqual([{ type: "text", text: "Derived Title" }])
-    expect(procs[0].state.cancelCalls).toEqual([])
-    await waitUntil(() => procs[1].state.disposed)
-
-    primaryGate.resolve()
-    await primaryPartsPromise
-
-    // 2. Startup abort during slow initialize() cancels promptly and disposes proc
+    const prompt = [{ role: "user", content: [{ type: "text", text: "Auxiliary task" }] }]
+    const cases = [
+      { "x-opencode-request-kind": "generate", "x-opencode-session-id": "ses-aux" },
+      { "x-opencode-request-kind": "title", "x-opencode-session-id": "ses-aux" },
+      { "x-opencode-request-kind": "compaction", "x-opencode-session-id": "ses-aux" },
+      { "x-opencode-request-kind": "unknown", "x-opencode-session-id": "ses-aux" },
+      { "x-opencode-session-id": "ses-aux" },
+      { "x-opencode-request-kind": "primary" },
+      { "x-opencode-request-kind": "primary", "x-opencode-session-id": " " },
+      {},
+    ]
+    for (const headers of cases) {
+      for (const method of ["doStream", "doGenerate"] as const) {
+        try {
+          await lm[method]({ prompt, headers } as any)
+          throw new Error("Expected terminal auxiliary refusal")
+        } catch (error) {
+          expect(error).toBeInstanceOf(AntigravityAcpAuxiliaryDisabledError)
+          const refusal = error as AntigravityAcpAuxiliaryDisabledError
+          expect(refusal.statusCode).toBe(400)
+          expect(refusal.isRetryable).toBe(false)
+          expect(Reflect.get(refusal, Symbol.for("vercel.ai.error.AI_APICallError"))).toBe(true)
+          expect(isNonRetryableAcpError(refusal)).toBe(true)
+          expect(isNonRetryableAcpError({ name: refusal.name, message: refusal.message })).toBe(true)
+        }
+      }
+    }
     const ac = new AbortController()
-    const abortStartPromise = lm.doStream({
-      prompt: [{ role: "user", content: [{ type: "text", text: "Abort during init" }] }],
-      headers: { "x-opencode-session-id": "ses-aux", "x-opencode-request-kind": "generate" },
-      abortSignal: ac.signal,
-    } as any)
-    await waitUntil(() => procs.length === 3)
     ac.abort(new Error("user cancelled startup"))
-    await expect(abortStartPromise).rejects.toThrow("user cancelled startup")
-    expect(procs[2].state.disposed).toBe(true)
-
-    // 3. 429 API_ERROR_ABORT_PATTERN in agent_message_chunk fails fast without waiting on hung prompt
-    const rateLimitStream = await lm.doStream({
-      prompt: [{ role: "user", content: [{ type: "text", text: "Trigger 429" }] }],
-      headers: { "x-opencode-session-id": "ses-aux", "x-opencode-request-kind": "generate" },
-    } as any)
-    const errParts = await readAllParts(rateLimitStream.stream)
-    const errPart = errParts.find((p) => p.type === "error")
-    expect(errPart).toBeDefined()
-    expect(String(errPart.error)).toContain("halted generate immediately")
-    expect(procs[3].state.disposed).toBe(true)
-    expect(bridge.isCircuitOpenForModel("gemini-4-neon")).toBe(true)
+    await expect(lm.doStream({ prompt, headers: {}, abortSignal: ac.signal } as any))
+      .rejects.toThrow("user cancelled startup")
+    expect(spawned).toBe(0)
+    expect(bridge.hasSession("ses-aux")).toBe(false)
 
     await bridge.disposeAll()
   })

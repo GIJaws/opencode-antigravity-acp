@@ -111,7 +111,7 @@ async function startTurn(options: {
       },
     })
     const model = bridge.createLanguageModel("gemini-4-neon")
-    const headers = { "x-opencode-session-id": sessionID }
+    const headers = { "x-opencode-request-kind": "primary", "x-opencode-session-id": sessionID }
     const user: LanguageModelV3Prompt[number] = { role: "user", content: [{ type: "text", text: "Use a tool" }] }
     const { stream } = await model.doStream({ headers, prompt: [user] })
     const session = bridge["sessions"].get(sessionID)!

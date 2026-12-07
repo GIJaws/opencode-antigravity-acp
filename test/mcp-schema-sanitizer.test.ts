@@ -1018,7 +1018,7 @@ describe("SessionBridgeManager HTTP MCP proxy integration", () => {
       await readAllParts(
         (
           await lm.doStream({
-            headers: { "x-opencode-session-id": sid },
+            headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
             prompt: [{ role: "user", content: [{ type: "text", text: "profile service" }] }],
           } as any)
         ).stream,
