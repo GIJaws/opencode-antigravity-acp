@@ -119,6 +119,7 @@ async function startTurn(options: {
       bridge, sessionID, session, turn: session.activeTurn!, proc, storage, approvals, approvalInputs,
       stream, model, headers, user, prompt, cancelEntered, cancelGate, cleanup,
       emit: (update: AcpSessionUpdate) => callbacks.onUpdate!(acpSessionID, update),
+      rawPermission: (params: unknown) => callbacks.onPermissionRequest!(params as AcpPermissionRequestParams),
       permission: (
         name: string,
         options?: readonly AcpPermissionOption[],
@@ -126,7 +127,7 @@ async function startTurn(options: {
       ) => callbacks.onPermissionRequest!({
         sessionId: acpSessionID,
         ...extra,
-        toolCall: { name, ...(extra?.toolCall ?? {}) },
+        toolCall: { toolCallId: "permission-tool", name, ...(extra?.toolCall ?? {}) },
         options: options ?? [{ kind: "allow_once", optionId: "allow" }, { kind: "reject_once", optionId: "deny" }],
       }),
       elicit: (toolCallId?: string) => callbacks.onElicitation!({
@@ -160,7 +161,7 @@ test("Ask and auto approvals prefer allow_once regardless of wire order", async 
     const turn = await startTurn(mode === "ask" ? {} : { mode })
     try {
       expect(await turn.permission("local-tool", [always, reject, once])).toEqual({ outcome: "selected", optionId: "once" })
-      expect(await turn.permission("local-tool", [reject, always])).toEqual({ outcome: "selected", optionId: "always" })
+      expect(await turn.permission("local-tool", [reject, always])).toEqual({ outcome: "cancelled" })
       expect(await turn.permission("local-tool", [reject])).toEqual({ outcome: "cancelled" })
     } finally {
       await turn.cleanup()
@@ -758,6 +759,72 @@ test("tool_call notifications propagate autoReview metadata to stream parts with
       "antigravity-acp": { acp: true },
     })
   } finally {
+    await run.cleanup()
+  }
+})
+
+
+test("permission boundary rejects malformed, foreign and stale requests before approval", async () => {
+  const run = await startTurn({ mode: "auto" })
+  const valid = {
+    sessionId: run.session.acpSessionId,
+    toolCall: { toolCallId: "native-edit", name: "edit_file", kind: "edit" },
+    options: [{ kind: "allow_once", optionId: "allow" }, { kind: "reject_once", optionId: "deny" }],
+  }
+  try {
+    const bad = [
+      null, [], {}, { ...valid, sessionId: "foreign" }, { ...valid, sessionId: undefined },
+      { ...valid, toolCall: [] }, { ...valid, toolCall: { name: "edit_file" } },
+      { ...valid, options: [] }, { ...valid, options: [null] },
+      { ...valid, options: [{ kind: "allow_once", optionId: " " }] },
+      { ...valid, options: [valid.options[0], valid.options[0]] },
+      { ...valid, options: [{ kind: "allow_always", optionId: "allow" }] },
+      { ...valid, options: [{ optionId: "approve" }] },
+    ]
+    for (const params of bad) {
+      expect(await run.rawPermission(params)).toEqual({ outcome: "cancelled" })
+    }
+    expect(run.approvals).toEqual([])
+    const snapshot = run.session.contextSnapshot
+    run.session.contextSnapshot = undefined
+    expect(await run.rawPermission(valid)).toEqual({ outcome: "cancelled" })
+    run.session.contextSnapshot = snapshot
+
+    const owner = run.session.proc
+    run.session.proc = { ...run.proc } as unknown as AcpProcess
+    expect(await run.rawPermission(valid)).toEqual({ outcome: "cancelled" })
+    run.session.proc = owner
+
+    expect(await run.rawPermission(valid)).toEqual({ outcome: "selected", optionId: "allow" })
+    expect(run.approvals).toEqual(["edit_file"])
+    run.prompt.resolve({ stopReason: "end_turn" })
+    await readParts(run.stream)
+    expect(await run.rawPermission(valid)).toEqual({ outcome: "cancelled" })
+    expect(run.approvals).toEqual(["edit_file"])
+  } finally {
+    await run.cleanup()
+  }
+})
+
+test("permission approval is discarded if the process changes while the host decides", async () => {
+  const entered = deferred<void>()
+  const approved = deferred<void>()
+  const run = await startTurn({
+    permissionAssert: () => Effect.promise(async () => {
+      entered.resolve()
+      await approved.promise
+    }),
+  })
+  const owner = run.session.proc
+  try {
+    const pending = run.permission("edit_file")
+    await entered.promise
+    run.session.proc = { ...run.proc } as unknown as AcpProcess
+    approved.resolve()
+    expect(await pending).toEqual({ outcome: "cancelled" })
+  } finally {
+    run.session.proc = owner
+    approved.resolve()
     await run.cleanup()
   }
 })

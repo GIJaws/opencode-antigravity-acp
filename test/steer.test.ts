@@ -530,6 +530,7 @@ describe("SessionBridgeManager.handleSteer", () => {
     })
     const lm = bridge.createLanguageModel("gemini-3-flash")
     const sid = "sess-steer-hatch"
+    bridge.updateContextSnapshot(sid, { systemText: "", agent: "build", tools: {} })
 
     const turn1 = await lm.doStream({
       headers: { "x-opencode-session-id": sid },
@@ -552,7 +553,8 @@ describe("SessionBridgeManager.handleSteer", () => {
 
     // Also start an open permission request that would otherwise block forever
     const permPromise = handle.requestPermission({
-      toolCall: { name: "run_command", kind: "execute", title: "sleep 999" },
+      sessionId: acpSid,
+      toolCall: { toolCallId: "stuck-cmd-1", name: "run_command", kind: "execute", title: "sleep 999" },
       options: [
         { optionId: "allow_once", kind: "allow_once" },
         { optionId: "reject_once", kind: "reject_once" },

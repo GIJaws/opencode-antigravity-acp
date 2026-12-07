@@ -112,9 +112,7 @@ export interface AcpPermissionOption {
 }
 
 export function selectAcpAllowOption(options: readonly AcpPermissionOption[]): AcpPermissionOption | undefined {
-  return options.find((option) => option.kind === "allow_once") ??
-    options.find((option) => option.kind === "allow_always") ??
-    options.find((option) => !option.kind && /allow|approve/i.test(option.optionId))
+  return options.find((option) => option.kind === "allow_once")
 }
 
 export function isAcpSessionNotFound(error: unknown): boolean {
@@ -1056,7 +1054,7 @@ export class AcpProcess {
       try {
         const outcome: AcpPermissionOutcome = this.options.onPermissionRequest
           ? await this.options.onPermissionRequest(params as AcpPermissionRequestParams)
-          : await this.fallbackAutoSelect(params)
+          : { outcome: "cancelled" }
         this.write({ jsonrpc: "2.0", id, result: { outcome } })
       } catch (err) {
         this.options.onLog?.("warn", "onPermissionRequest failed; auto-cancelling", {
@@ -1092,12 +1090,6 @@ export class AcpProcess {
       id,
       error: { code: -32601, message: `Unsupported client method: ${method}` },
     })
-  }
-
-  private async fallbackAutoSelect(params: AcpPermissionRequestParams): Promise<AcpPermissionOutcome> {
-    const allow = selectAcpAllowOption(params?.options ?? [])
-    if (allow) return { outcome: "selected", optionId: allow.optionId }
-    return { outcome: "cancelled" }
   }
 
   private write(payload: unknown): boolean {

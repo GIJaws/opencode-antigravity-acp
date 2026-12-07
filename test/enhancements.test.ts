@@ -428,12 +428,13 @@ describe("Turbo mode, sandbox, --add-dir, and current_mode_update", () => {
       expect(bridge.getState("ses-turbo").mode).toBe("turbo")
       expect(bridge.getState("ses-turbo").sandboxEnabled).toBe(false)
 
-      // Permission requests are auto-allowed in turbo mode without hitting ctx.permission.assert.
+      // Even Turbo cannot approve requests after the owning turn has finished.
       const outcome = await spawnOpts[0].onPermissionRequest!({
-        toolCall: { name: "run_command", kind: "execute" },
+        sessionId: "acp-sess-1",
+        toolCall: { toolCallId: "late", name: "run_command", kind: "execute" },
         options: [{ optionId: "allow-once", kind: "allow_once" }],
       })
-      expect(outcome).toEqual({ outcome: "selected", optionId: "allow-once" })
+      expect(outcome).toEqual({ outcome: "cancelled" })
     } finally {
       await bridge.disposeAll()
     }

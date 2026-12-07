@@ -2435,7 +2435,7 @@ export class SessionBridgeManager {
         },
         onPermissionRequest: (params) =>
           holder.owner
-            ? this.handlePermissionRequest(holder.owner, params)
+            ? this.handlePermissionRequest(holder.owner, proc, params)
             : Promise.resolve({ outcome: "cancelled" as const }),
         onElicitation: (params) =>
           holder.owner
@@ -4035,7 +4035,7 @@ export class SessionBridgeManager {
             this.recordProcAvailableCompact(proc, sid, update)
             if (s.proc === proc && s.acpSessionId === sid) this.handleAcpUpdate(s, update)
           },
-          onPermissionRequest: (params) => this.handlePermissionRequest(s, params),
+          onPermissionRequest: (params) => this.handlePermissionRequest(s, proc, params),
           onElicitation: (params) => this.handleElicitation(s, params),
           onExit: (code, signal, tail) => {
             this.handleProcExit(s, proc, code, signal, tail, disposedByBridge)
@@ -4455,20 +4455,41 @@ export class SessionBridgeManager {
 
   private async handlePermissionRequest(
     s: BridgeSession,
+    proc: AcpProcess,
     params: AcpPermissionRequestParams,
   ): Promise<AcpPermissionOutcome> {
-    if (params.sessionId && params.sessionId !== s.acpSessionId) return { outcome: "cancelled" }
-    const turn = s.activeTurn
-    if (turn && isTurnClosing(turn)) {
+    const isRecord = (value: unknown): boolean =>
+      value !== null && typeof value === "object" && !Array.isArray(value)
+    if (!isRecord(params) || !isRecord(params.toolCall) ||
+        typeof params.toolCall?.toolCallId !== "string" || !params.toolCall.toolCallId.trim() ||
+        typeof params.sessionId !== "string" || !params.sessionId.trim() ||
+        !Array.isArray(params.options) || params.options.length === 0) {
       return { outcome: "cancelled" }
     }
+    const opts = params.options
+    const ids = new Set<string>()
+    for (const option of opts) {
+      if (!isRecord(option) || typeof option.optionId !== "string" ||
+          !option.optionId.trim() || ids.has(option.optionId)) {
+        return { outcome: "cancelled" }
+      }
+      ids.add(option.optionId)
+    }
+    const turn = s.activeTurn
+    const generation = s.startGeneration
+    const isCurrent = () =>
+      !this.disposed && this.sessions.get(s.sessionID) === s &&
+      s.proc === proc && !proc.isClosed && s.acpSessionId === params.sessionId &&
+      s.startGeneration === generation && s.activeTurn === turn &&
+      !!turn && !turn.promptSettled && !isTurnClosing(turn)
+    if (!turn || !isCurrent()) return { outcome: "cancelled" }
 
-    const opts = params.options ?? []
-    if (turn) turn.promptActivity = true
     const allowOpt = selectAcpAllowOption(opts)
-    const denyOpt = opts.find(
-      (o) => o.kind === "reject_once" || o.kind === "reject_always" || o.optionId.includes("deny"),
-    )
+    const denyOpt = opts.find((o) => o.kind === "reject_once")
+    if (!allowOpt) return { outcome: "cancelled" }
+    const agent = s.contextSnapshot?.agent
+    if (!agent && s.mode !== "turbo") return { outcome: "cancelled" }
+    turn.promptActivity = true
 
     const toolName = String(params.toolCall?.name ?? params.toolCall?.kind ?? "unknown")
     // OpenCode enforces permissions when it runs a registered relay tool.
@@ -4478,6 +4499,8 @@ export class SessionBridgeManager {
     // path (`.env`, `.git`, `.vscode`, `~/.gemini`), explicit `Ask` rule,
     // `force_ask` hook, or `autoReview` trigger — so those requests must reach
     // the user via OpenCode's approval dialog.
+    // A registered relay still passes through OpenCode's own execution policy.
+    // Never bypass a native sensitive-path escalation merely because Auto is active.
     if (this.isOcRelayToolName(s, toolName) || s.mode === "turbo") {
       return allowOpt
         ? { outcome: "selected", optionId: allowOpt.optionId }
@@ -4518,7 +4541,7 @@ export class SessionBridgeManager {
         Effect.runPromise(
           this.ctx.permission.assert({
             sessionID: s.sessionID as any,
-            agent: (s.contextSnapshot?.agent ?? "build") as any,
+            agent: agent as any,
             action: `antigravity.${params.toolCall?.kind ?? toolName}`,
             resources,
             metadata: {
@@ -4552,7 +4575,7 @@ export class SessionBridgeManager {
         ),
         cancelledPromise,
       ])
-      if (outcome === "cancelled") {
+      if (outcome === "cancelled" || !isCurrent() || s.contextSnapshot?.agent !== agent) {
         return { outcome: "cancelled" }
       }
       if (outcome === "allowed") {
