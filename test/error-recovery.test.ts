@@ -268,7 +268,7 @@ describe("contextual toolFallback for finishUnconfirmedNativeTools", () => {
     const lm = bridge.createLanguageModel("gemini-4-neon")
     const res = await lm.doStream({
       prompt: [{ role: "user", content: [{ type: "text", text: "run pwd" }] }],
-      headers: { "x-opencode-session-id": "ses-dispose-tool" },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-dispose-tool" },
     } as any)
 
     const readerPromise = readAllParts(res.stream)
@@ -310,7 +310,7 @@ describe("contextual toolFallback for finishUnconfirmedNativeTools", () => {
     const lm = bridge.createLanguageModel("gemini-4-neon")
     const res = await lm.doStream({
       prompt: [{ role: "user", content: [{ type: "text", text: "check status" }] }],
-      headers: { "x-opencode-session-id": "ses-stream-quota-tool" },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-stream-quota-tool" },
     } as any)
 
     const readerPromise = readAllParts(res.stream)
@@ -358,7 +358,7 @@ describe("contextual toolFallback for finishUnconfirmedNativeTools", () => {
     const lm = bridge.createLanguageModel("gemini-4-neon")
     const res = await lm.doStream({
       prompt: [{ role: "user", content: [{ type: "text", text: "check auth" }] }],
-      headers: { "x-opencode-session-id": "ses-catch-api-tool" },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-catch-api-tool" },
     } as any)
 
     const readerPromise = readAllParts(res.stream)
@@ -403,7 +403,7 @@ describe("contextual toolFallback for finishUnconfirmedNativeTools", () => {
     const lm = bridge.createLanguageModel("gemini-4-neon")
     const res = await lm.doStream({
       prompt: [{ role: "user", content: [{ type: "text", text: "orphan tool" }] }],
-      headers: { "x-opencode-session-id": "ses-orphan-tool" },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-orphan-tool" },
     } as any)
 
     const readerPromise = readAllParts(res.stream)
@@ -492,7 +492,7 @@ describe("bounded 1x auto-continuation on transient NOT_FOUND (code 404)", () =>
     const lm = bridge.createLanguageModel("gemini-4-neon")
     const res = await lm.doStream({
       prompt: [{ role: "user", content: [{ type: "text", text: "Do the work" }] }],
-      headers: { "x-opencode-session-id": "ses-404-happy" },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-404-happy" },
     } as any)
 
     const parts = await readAllParts(res.stream)
@@ -551,7 +551,7 @@ describe("bounded 1x auto-continuation on transient NOT_FOUND (code 404)", () =>
     const lm = bridge.createLanguageModel("gemini-4-neon")
     const res = await lm.doStream({
       prompt: [{ role: "user", content: [{ type: "text", text: "Double 404" }] }],
-      headers: { "x-opencode-session-id": "ses-404-double" },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-404-double" },
     } as any)
 
     const parts = await readAllParts(res.stream)
@@ -578,7 +578,7 @@ describe("bounded 1x auto-continuation on transient NOT_FOUND (code 404)", () =>
       const lm = bridge.createLanguageModel("gemini-4-neon")
       const res = await lm.doStream({
         prompt: [{ role: "user", content: [{ type: "text", text: "Steer me" }] }],
-        headers: { "x-opencode-session-id": "ses-404-steer" },
+        headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-404-steer" },
       } as any)
       const readerPromise = readAllParts(res.stream)
 
@@ -614,7 +614,7 @@ describe("bounded 1x auto-continuation on transient NOT_FOUND (code 404)", () =>
       const lm = bridge.createLanguageModel("gemini-4-neon")
       const res = await lm.doStream({
         prompt: [{ role: "user", content: [{ type: "text", text: "Abort me" }] }],
-        headers: { "x-opencode-session-id": "ses-404-abort" },
+        headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-404-abort" },
         abortSignal: ac.signal,
       } as any)
       const readerPromise = readAllParts(res.stream)
@@ -652,7 +652,7 @@ describe("bounded 1x auto-continuation on transient NOT_FOUND (code 404)", () =>
     const lm = bridge.createLanguageModel("gemini-4-neon")
     const res = await lm.doStream({
       prompt: [{ role: "user", content: [{ type: "text", text: "Steer on retry" }] }],
-      headers: { "x-opencode-session-id": "ses-404-retry-steer" },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-404-retry-steer" },
     } as any)
     const readerPromise = readAllParts(res.stream)
 
@@ -694,7 +694,7 @@ describe("bounded 1x auto-continuation on transient NOT_FOUND (code 404)", () =>
       const lm2 = bridge2.createLanguageModel("gemini-4-neon")
       const res2 = await lm2.doStream({
         prompt: [{ role: "user", content: [{ type: "text", text: "Abort on retry" }] }],
-        headers: { "x-opencode-session-id": "ses-404-retry-abort" },
+        headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-404-retry-abort" },
         abortSignal: ac.signal,
       } as any)
       const readerPromise2 = readAllParts(res2.stream)
@@ -758,7 +758,7 @@ describe("bounded 1x auto-continuation on transient NOT_FOUND (code 404)", () =>
     const lm = bridge.createLanguageModel("gemini-4-neon")
     const res = await lm.doStream({
       prompt: [{ role: "user", content: [{ type: "text", text: "Both errors" }] }],
-      headers: { "x-opencode-session-id": "ses-404-plus-desync" },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-404-plus-desync" },
     } as any)
 
     await readAllParts(res.stream)
@@ -812,7 +812,7 @@ describe("self-healing next-turn reset on trajectory desync error", () => {
     // Turn 1: hits trajectory desync error
     const res1 = await lm.doStream({
       prompt: [{ role: "user", content: [{ type: "text", text: "Start task alpha" }] }],
-      headers: { "x-opencode-session-id": sessionID },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sessionID },
     } as any)
     const parts1 = await readAllParts(res1.stream)
     expect(parts1.find((p) => p.type === "finish")?.finishReason?.raw).toBe("end_turn")
@@ -836,7 +836,7 @@ describe("self-healing next-turn reset on trajectory desync error", () => {
         },
         { role: "user", content: [{ type: "text", text: "Please continue task alpha" }] },
       ],
-      headers: { "x-opencode-session-id": sessionID },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sessionID },
     } as any)
     const parts2 = await readAllParts(res2.stream)
     expect(collectText(parts2)).toBe("Recovered cleanly on fresh trajectory!")
@@ -872,7 +872,7 @@ describe("self-healing next-turn reset on trajectory desync error", () => {
         },
         { role: "user", content: [{ type: "text", text: "Now run step 3" }] },
       ],
-      headers: { "x-opencode-session-id": sessionID },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sessionID },
     } as any)
     const parts3 = await readAllParts(res3.stream)
     expect(collectText(parts3)).toBe("Turn 3 normal continuation.")
@@ -918,7 +918,7 @@ describe("self-healing next-turn reset on trajectory desync error", () => {
 
     const res1 = await lm.doStream({
       prompt: [{ role: "user", content: [{ type: "text", text: "First" }] }],
-      headers: { "x-opencode-session-id": sessionID },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sessionID },
     } as any)
     await readAllParts(res1.stream)
 
@@ -932,7 +932,7 @@ describe("self-healing next-turn reset on trajectory desync error", () => {
         },
         { role: "user", content: [{ type: "text", text: "Second" }] },
       ],
-      headers: { "x-opencode-session-id": sessionID },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sessionID },
     } as any)
     await readAllParts(res2.stream)
 
@@ -1127,7 +1127,7 @@ describe("streaming agent_message_chunk error false-positive protection", () => 
     const sessionID = "ses-prose-error-codes"
     const res = await lm.doStream({
       prompt: [{ role: "user", content: [{ type: "text", text: "Summarize agy changes" }] }],
-      headers: { "x-opencode-session-id": sessionID },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sessionID },
     } as any)
 
     const parts = await readAllParts(res.stream)
@@ -1154,7 +1154,7 @@ describe("streaming agent_message_chunk error false-positive protection", () => 
     const lm = bridge.createLanguageModel("gemini-4-neon")
     const res = await lm.doStream({
       prompt: [{ role: "user", content: [{ type: "text", text: "Start work" }] }],
-      headers: { "x-opencode-session-id": "ses-real-midstream-403" },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-real-midstream-403" },
     } as any)
 
     const readerPromise = readAllParts(res.stream)
@@ -1179,7 +1179,7 @@ describe("streaming agent_message_chunk error false-positive protection", () => 
     await bridge.disposeAll()
   })
 
-  test("isolated generate does not falsely halt when output mentions (code 403) or PERMISSION_DENIED", async () => {
+  test("primary doGenerate does not falsely halt when output mentions (code 403) or PERMISSION_DENIED", async () => {
     const { ctx } = makeMockCtx()
     const { createProc } = createFakeProcFactory({
       onPrompt(handle, _callIndex, sid, _blocks, settle) {
@@ -1204,7 +1204,7 @@ describe("streaming agent_message_chunk error false-positive protection", () => 
     const lm = bridge.createLanguageModel("gemini-4-neon")
     const out = await lm.doGenerate({
       prompt: [{ role: "user", content: [{ type: "text", text: "Generate title" }] }],
-      headers: { "x-opencode-session-id": "ses-gen-title", "x-opencode-request-kind": "title" },
+      headers: { "x-opencode-session-id": "ses-gen-title", "x-opencode-request-kind": "primary" },
     } as any)
 
     expect(out.content).toEqual([
@@ -1237,7 +1237,7 @@ describe("streaming agent_message_chunk error false-positive protection", () => 
     const lm = bridge.createLanguageModel("gemini-4-neon")
     const res = await lm.doStream({
       prompt: [{ role: "user", content: [{ type: "text", text: "Run task" }] }],
-      headers: { "x-opencode-session-id": "ses-5h-limit" },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-5h-limit" },
     } as any)
 
     const readerPromise = readAllParts(res.stream)

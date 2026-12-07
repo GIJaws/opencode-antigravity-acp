@@ -139,7 +139,7 @@ function setup(
     },
     async turn(prompt: Prompt, sessionID = SESSION_ID, variant?: string) {
       const { stream } = await lm.doStream({ prompt, headers: {
-        "x-opencode-session-id": sessionID,
+        "x-opencode-request-kind": "primary", "x-opencode-session-id": sessionID,
         ...(variant ? { "x-opencode-variant": variant } : {}),
       } })
       return await Array.fromAsync(stream)

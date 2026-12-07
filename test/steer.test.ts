@@ -334,7 +334,7 @@ describe("SessionBridgeManager.handleSteer", () => {
     const sid = "sess-steer-idle"
 
     const turn1 = await lm.doStream({
-      headers: { "x-opencode-session-id": sid },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
       prompt: [{ role: "user", content: [{ type: "text", text: "Think about life" }] }],
     } as any)
     const parts1Promise = readAllParts(turn1.stream)
@@ -371,7 +371,7 @@ describe("SessionBridgeManager.handleSteer", () => {
     // Turn 2 starts BEFORE Turn 1's cancelled session/prompt settles on agy:
     // it must wait on s.settlingPrompt and reuse the EXACT same live acpSessionId.
     const turn2Promise = lm.doStream({
-      headers: { "x-opencode-session-id": sid },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
       prompt: [
         { role: "user", content: [{ type: "text", text: "Think about life" }] },
         {
@@ -430,7 +430,7 @@ describe("SessionBridgeManager.handleSteer", () => {
     const sid = "sess-steer-deferred"
 
     const turn1 = await lm.doStream({
-      headers: { "x-opencode-session-id": sid },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
       prompt: [{ role: "user", content: [{ type: "text", text: "Read package.json and tsconfig.json" }] }],
     } as any)
     const parts1Promise = readAllParts(turn1.stream)
@@ -494,7 +494,7 @@ describe("SessionBridgeManager.handleSteer", () => {
 
     // Next turn continues on the same live acpSessionId
     const turn2 = await lm.doStream({
-      headers: { "x-opencode-session-id": sid },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
       prompt: [
         { role: "user", content: [{ type: "text", text: "Read package.json and tsconfig.json" }] },
         {
@@ -532,7 +532,7 @@ describe("SessionBridgeManager.handleSteer", () => {
     const sid = "sess-steer-hatch"
 
     const turn1 = await lm.doStream({
-      headers: { "x-opencode-session-id": sid },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
       prompt: [{ role: "user", content: [{ type: "text", text: "Run long command" }] }],
     } as any)
     const parts1Promise = readAllParts(turn1.stream)
@@ -596,7 +596,7 @@ describe("SessionBridgeManager.handleSteer", () => {
     const lm = bridge.createLanguageModel("gemini-3-flash")
     const sid = "sess-steer-disabled"
     const turn1 = await lm.doStream({
-      headers: { "x-opencode-session-id": sid },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
       prompt: [{ role: "user", content: [{ type: "text", text: "Hello" }] }],
     } as any)
     const parts1Promise = readAllParts(turn1.stream)
@@ -636,7 +636,7 @@ describe("SessionBridgeManager.handleSteer", () => {
       const sid = `sess-steer-passive-${nativeName}`
 
       const turn1 = await lm.doStream({
-        headers: { "x-opencode-session-id": sid },
+        headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
         prompt: [{ role: "user", content: [{ type: "text", text: "Wait in background" }] }],
       } as any)
       const parts1Promise = readAllParts(turn1.stream)
@@ -691,7 +691,7 @@ describe("SessionBridgeManager.handleSteer", () => {
     const sid = "sess-steer-schedule-plus-bash"
 
     const turn1 = await lm.doStream({
-      headers: { "x-opencode-session-id": sid },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
       prompt: [{ role: "user", content: [{ type: "text", text: "Schedule and run command" }] }],
     } as any)
     const parts1Promise = readAllParts(turn1.stream)
@@ -774,7 +774,7 @@ describe("SessionBridgeManager.handleSteer", () => {
 
     const lm = bridge.createLanguageModel("gemini-3-flash")
     const turn1 = await lm.doStream({
-      headers: { "x-opencode-session-id": sid },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
       prompt: [{ role: "user", content: [{ type: "text", text: "Schedule then run execute" }] }],
     } as any)
     const parts1Promise = readAllParts(turn1.stream)
@@ -833,7 +833,7 @@ describe("SessionBridgeManager.handleSteer", () => {
 
     // Continuation delivers the tool result and resolves cleanly on the same prompt
     const turn2 = await lm.doStream({
-      headers: { "x-opencode-session-id": sid },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
       prompt: [
         { role: "user", content: [{ type: "text", text: "Schedule then run execute" }] },
         {
@@ -900,7 +900,7 @@ describe("SessionBridgeManager.handleSteer", () => {
 
     const lm = bridge.createLanguageModel("gemini-3-flash")
     const turn1 = await lm.doStream({
-      headers: { "x-opencode-session-id": sid },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
       prompt: [{ role: "user", content: [{ type: "text", text: "Schedule and report" }] }],
     } as any)
     const parts1Promise = readAllParts(turn1.stream)
@@ -939,7 +939,7 @@ describe("SessionBridgeManager.handleSteer", () => {
     })
 
     const turn2 = await lm.doStream({
-      headers: { "x-opencode-session-id": sid },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
       prompt: [
         { role: "user", content: [{ type: "text", text: "Schedule and report" }] },
         {
@@ -1003,7 +1003,7 @@ describe("SessionBridgeManager.handleSteer", () => {
 
     const lm = bridge.createLanguageModel("gemini-3-flash")
     const turn1 = await lm.doStream({
-      headers: { "x-opencode-session-id": sid },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
       prompt: [{ role: "user", content: [{ type: "text", text: "Run command and ask" }] }],
     } as any)
     const parts1Promise = readAllParts(turn1.stream)
@@ -1048,7 +1048,7 @@ describe("SessionBridgeManager.handleSteer", () => {
     ).toBeUndefined()
 
     const turn2 = await lm.doStream({
-      headers: { "x-opencode-session-id": sid },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
       prompt: [
         { role: "user", content: [{ type: "text", text: "Run command and ask" }] },
         {
@@ -1112,7 +1112,7 @@ describe("Code Mode & ask_question trailing steer fix", () => {
 
     const lm = bridge.createLanguageModel("gemini-3-flash")
     const turn1 = await lm.doStream({
-      headers: { "x-opencode-session-id": sid },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
       prompt: [{ role: "user", content: [{ type: "text", text: "Call execute to fetch secret" }] }],
     } as any)
     const parts1Promise = readAllParts(turn1.stream)
@@ -1147,7 +1147,7 @@ describe("Code Mode & ask_question trailing steer fix", () => {
     // OpenCode executes the tool and delivers BOTH the tool-result AND a trailing user steer message!
     const exactSecret = '{"token":"SECRET_TOKEN_94821"}'
     const turn2Promise = lm.doStream({
-      headers: { "x-opencode-session-id": sid },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
       prompt: [
         { role: "user", content: [{ type: "text", text: "Call execute to fetch secret" }] },
         {
@@ -1246,7 +1246,7 @@ describe("Code Mode & ask_question trailing steer fix", () => {
 
     const lm = bridge.createLanguageModel("gemini-3-flash")
     const turn1 = await lm.doStream({
-      headers: { "x-opencode-session-id": sid },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
       prompt: [{ role: "user", content: [{ type: "text", text: "Run execute" }] }],
     } as any)
     const parts1Promise = readAllParts(turn1.stream)
@@ -1271,7 +1271,7 @@ describe("Code Mode & ask_question trailing steer fix", () => {
     const toolCallPart = parts1.find((p) => p.type === "tool-call")
 
     const turn2 = await lm.doStream({
-      headers: { "x-opencode-session-id": sid },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
       prompt: [
         { role: "user", content: [{ type: "text", text: "Run execute" }] },
         {
@@ -1330,7 +1330,7 @@ describe("Code Mode & ask_question trailing steer fix", () => {
 
     const lm = bridge.createLanguageModel("gemini-3-flash")
     const turn1 = await lm.doStream({
-      headers: { "x-opencode-session-id": sid },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
       prompt: [{ role: "user", content: [{ type: "text", text: "Start" }] }],
     } as any)
     const parts1Promise = readAllParts(turn1.stream)
@@ -1354,7 +1354,7 @@ describe("Code Mode & ask_question trailing steer fix", () => {
 
     // Do NOT emit tool_call_update(completed) — fallback timeout must trigger cancel + turn2
     const turn2 = await lm.doStream({
-      headers: { "x-opencode-session-id": sid },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
       prompt: [
         { role: "user", content: [{ type: "text", text: "Start" }] },
         {
@@ -1405,7 +1405,7 @@ describe("Code Mode & ask_question trailing steer fix", () => {
 
     const lm = bridge.createLanguageModel("gemini-3-flash")
     const turn1 = await lm.doStream({
-      headers: { "x-opencode-session-id": sid },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
       prompt: [{ role: "user", content: [{ type: "text", text: "Ask me a choice" }] }],
     } as any)
     const parts1Promise = readAllParts(turn1.stream)
@@ -1445,7 +1445,7 @@ describe("Code Mode & ask_question trailing steer fix", () => {
     expect(questionPart).toBeDefined()
 
     const turn2Promise = lm.doStream({
-      headers: { "x-opencode-session-id": sid },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
       prompt: [
         { role: "user", content: [{ type: "text", text: "Ask me a choice" }] },
         {
@@ -1510,7 +1510,7 @@ describe("Code Mode & ask_question trailing steer fix", () => {
 
     const lm = bridge.createLanguageModel("gemini-3-flash")
     const turn1 = await lm.doStream({
-      headers: { "x-opencode-session-id": sid1 },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid1 },
       prompt: [{ role: "user", content: [{ type: "text", text: "Ask me a choice" }] }],
     } as any)
     const parts1Promise = readAllParts(turn1.stream)
@@ -1561,7 +1561,7 @@ describe("Code Mode & ask_question trailing steer fix", () => {
 
     // User submits answer + trailing steer in OpenCode -> answer delivered unmodified + steer sent on same acpSid
     const turn2Promise = lm.doStream({
-      headers: { "x-opencode-session-id": sid1 },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid1 },
       prompt: [
         { role: "user", content: [{ type: "text", text: "Ask me a choice" }] },
         {
@@ -1607,7 +1607,7 @@ describe("Code Mode & ask_question trailing steer fix", () => {
       tools: { question: { description: "Ask user", input: { type: "object" } } },
     })
     const t2a = await lm.doStream({
-      headers: { "x-opencode-session-id": sid2 },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid2 },
       prompt: [{ role: "user", content: [{ type: "text", text: "Ask another" }] }],
     } as any)
     const p2aPromise = readAllParts(t2a.stream)

@@ -83,6 +83,7 @@ import { logNativeTool } from "./debug-tools-log.js"
 import {
   ACP_NOTICE_METADATA_SOURCE,
   ACP_PROVIDER_ID,
+  AntigravityAcpAuxiliaryDisabledError,
   API_ERROR_ABORT_PATTERN,
   TRAJECTORY_DESYNC_ERROR_PATTERN,
   TRANSIENT_NOT_FOUND_404_PATTERN,
@@ -6223,14 +6224,10 @@ export class SessionBridgeManager {
         const rawSessionID = String(hdrs["x-opencode-session-id"] ?? "").trim()
         const requestKind = String(hdrs["x-opencode-request-kind"] ?? "").trim()
         const variant = String(hdrs["x-opencode-variant"] ?? "") || undefined
-        const isAuxiliaryRequest = requestKind.length > 0 && requestKind !== "primary"
-        if (isAuxiliaryRequest || !rawSessionID) {
-          return bridge.runIsolatedGenerateStream({
-            modelID,
-            variant,
-            parentSessionID: rawSessionID || undefined,
-            options,
-          })
+        // Only explicit primary session turns may reach the Antigravity subscription.
+        // The native compaction hook remains independent of this model boundary.
+        if (requestKind !== "primary" || !rawSessionID) {
+          throw new AntigravityAcpAuxiliaryDisabledError(requestKind, Boolean(rawSessionID))
         }
         const sessionID = rawSessionID
         const s = bridge.getOrCreateSession(sessionID)

@@ -294,7 +294,7 @@ describe("SessionBridgeManager api/* forwarding (Option B: initial systemPrompt.
         (
           await lm.doStream({
             prompt: [{ role: "user", content: [{ type: "text", text: "What is your role?" }] }],
-            headers: { "x-opencode-session-id": sid },
+            headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
           } as any)
         ).stream,
       )
@@ -334,7 +334,7 @@ describe("SessionBridgeManager api/* forwarding (Option B: initial systemPrompt.
               },
               { role: "user", content: [{ type: "text", text: "Check the brief now" }] },
             ],
-            headers: { "x-opencode-session-id": sid },
+            headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
           } as any)
         ).stream,
       )
@@ -374,7 +374,7 @@ describe("SessionBridgeManager api/* forwarding (Option B: initial systemPrompt.
               },
               { role: "user", content: [{ type: "text", text: "Next step" }] },
             ],
-            headers: { "x-opencode-session-id": sid },
+            headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
           } as any)
         ).stream,
       )
@@ -424,7 +424,7 @@ describe("SessionBridgeManager api/* forwarding (Option B: initial systemPrompt.
           (
             await lm.doStream({
               prompt: [{ role: "user", content: [{ type: "text", text: "Hello lead" }] }],
-              headers: { "x-opencode-session-id": sid },
+              headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
             } as any)
           ).stream,
         )
@@ -484,7 +484,7 @@ describe("SessionBridgeManager api/* forwarding (Option B: initial systemPrompt.
           (
             await lm.doStream({
               prompt: [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
-              headers: { "x-opencode-session-id": sid },
+              headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
             } as any)
           ).stream,
         )
@@ -535,7 +535,7 @@ describe("SessionBridgeManager api/* forwarding (Option B: initial systemPrompt.
         (
           await lm.doStream({
             prompt: [{ role: "user", content: [{ type: "text", text: "Resume work" }] }],
-            headers: { "x-opencode-session-id": sid },
+            headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
           } as any)
         ).stream,
       )
@@ -579,7 +579,7 @@ describe("SessionBridgeManager api/* forwarding (Option B: initial systemPrompt.
           (
             await lm.doStream({
               prompt: [{ role: "user", content: [{ type: "text", text: "Pure turn 1" }] }],
-              headers: { "x-opencode-session-id": sid },
+              headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
             } as any)
           ).stream,
         )
@@ -599,7 +599,7 @@ describe("SessionBridgeManager api/* forwarding (Option B: initial systemPrompt.
                 },
                 { role: "user", content: [{ type: "text", text: "Pure turn 2" }] },
               ],
-              headers: { "x-opencode-session-id": sid },
+              headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
             } as any)
           ).stream,
         )
@@ -636,7 +636,7 @@ describe("SessionBridgeManager api/* forwarding (Option B: initial systemPrompt.
           (
             await lm.doStream({
               prompt: [{ role: "user", content: [{ type: "text", text: "Legacy turn 1" }] }],
-              headers: { "x-opencode-session-id": sid },
+              headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
             } as any)
           ).stream,
         )
@@ -657,7 +657,7 @@ describe("SessionBridgeManager api/* forwarding (Option B: initial systemPrompt.
                 },
                 { role: "user", content: [{ type: "text", text: "Legacy turn 2" }] },
               ],
-              headers: { "x-opencode-session-id": sid },
+              headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
             } as any)
           ).stream,
         )
@@ -715,7 +715,7 @@ describe("SessionBridgeManager api/* forwarding (Option B: initial systemPrompt.
         (
           await lm.doStream({
             prompt: [{ role: "user", content: [{ type: "text", text: "Turn 1" }] }],
-            headers: { "x-opencode-session-id": sid },
+            headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
           } as any)
         ).stream,
       )
@@ -732,7 +732,7 @@ describe("SessionBridgeManager api/* forwarding (Option B: initial systemPrompt.
           },
           { role: "user", content: [{ type: "text", text: "Turn 2" }] },
         ],
-        headers: { "x-opencode-session-id": sid },
+        headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
       } as any)
 
       // While Turn 2's entry.list is in flight, another update lands (v3)
@@ -769,7 +769,7 @@ describe("SessionBridgeManager api/* forwarding (Option B: initial systemPrompt.
               },
               { role: "user", content: [{ type: "text", text: "Turn 3" }] },
             ],
-            headers: { "x-opencode-session-id": sid },
+            headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
           } as any)
         ).stream,
       )
@@ -1032,7 +1032,7 @@ describe("Trailing consecutive role:user messages (multi-quote / synthetic + use
         (
           await lm.doStream({
             prompt: [{ role: "user", content: [{ type: "text", text: "Evaluate options" }] }],
-            headers: { "x-opencode-session-id": sid },
+            headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
           } as any)
         ).stream,
       )
@@ -1051,7 +1051,7 @@ describe("Trailing consecutive role:user messages (multi-quote / synthetic + use
               { role: "user", content: [{ type: "text", text: "Quote 2: 跳过" }] },
               { role: "user", content: [{ type: "text", text: "Quote 3: 先不" }] },
             ],
-            headers: { "x-opencode-session-id": sid },
+            headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
           } as any)
         ).stream,
       )

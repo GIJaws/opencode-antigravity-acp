@@ -161,7 +161,7 @@ function mockBridge(onSetModel?: () => void, shared?: SharedBridgeState) {
     bridge, prompts, newSessions, resumeAttempts, preambleReads, warmInstalled: warmInstalled.promise,
     disconnect: (canResume: boolean) => { resumeWorks = canResume; exit() },
     send: (prompt: LanguageModelV3Prompt, abortSignal?: AbortSignal) => model.doGenerate({
-      headers: { "x-opencode-session-id": sessionID },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sessionID },
       prompt,
       abortSignal,
     }),

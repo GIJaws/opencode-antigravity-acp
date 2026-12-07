@@ -192,7 +192,7 @@ test("404 continuation recovers both attempts when the first prompt response has
   })
 })
 
-test.each(["primary", "generate"])("all-zero RPC usage falls back to SQLite for %s", async (kind) => {
+test("all-zero RPC usage falls back to SQLite for primary requests", async () => {
   const db = openUsageDb()
   db.createTable()
   const { stream } = createBridge(db, () => {
@@ -210,7 +210,7 @@ test.each(["primary", "generate"])("all-zero RPC usage falls back to SQLite for 
     }
   })
 
-  const parts = await Array.fromAsync(await stream(undefined, kind))
+  const parts = await Array.fromAsync(await stream())
   expect(parts.find((part) => part.type === "finish")?.usage.inputTokens).toEqual({
     total: 12_000, noCache: 12_000, cacheRead: 0, cacheWrite: 0,
   })

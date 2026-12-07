@@ -541,7 +541,7 @@ describe("SessionBridgeManager & index.ts dynamic Code Mode catalog alignment", 
           (
             await lm.doStream({
               prompt: [{ role: "user", content: [{ type: "text", text }] }],
-              headers: { "x-opencode-session-id": sid },
+              headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
             } as any)
           ).stream,
         )
@@ -655,7 +655,7 @@ describe("SessionBridgeManager & index.ts dynamic Code Mode catalog alignment", 
         (
           await lm.doStream({
             prompt: [{ role: "user", content: [{ type: "text", text: "Hello" }] }],
-            headers: { "x-opencode-session-id": sidWarm },
+            headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sidWarm },
           } as any)
         ).stream,
       )
@@ -676,7 +676,7 @@ describe("SessionBridgeManager & index.ts dynamic Code Mode catalog alignment", 
         (
           await lm.doStream({
             prompt: [{ role: "user", content: [{ type: "text", text: "Resume" }] }],
-            headers: { "x-opencode-session-id": sidResume },
+            headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sidResume },
           } as any)
         ).stream,
       )
@@ -736,7 +736,7 @@ describe("SessionBridgeManager & index.ts dynamic Code Mode catalog alignment", 
         (
           await lm.doStream({
             prompt: [{ role: "user", content: [{ type: "text", text: "Hi" }] }],
-            headers: { "x-opencode-session-id": sid },
+            headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
           } as any)
         ).stream,
       )
@@ -783,7 +783,7 @@ describe("SessionBridgeManager & index.ts dynamic Code Mode catalog alignment", 
         (
           await lm.doStream({
             prompt: [{ role: "user", content: [{ type: "text", text: "Pure turn" }] }],
-            headers: { "x-opencode-session-id": sid },
+            headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
           } as any)
         ).stream,
       )
@@ -1142,7 +1142,7 @@ describe("SessionBridgeManager & index.ts dynamic Code Mode catalog alignment", 
           (
             await lm.doStream({
               prompt: [{ role: "user", content: [{ type: "text", text }] }],
-              headers: { "x-opencode-session-id": sid },
+              headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sid },
             } as any)
           ).stream,
         )
@@ -1240,7 +1240,7 @@ describe("SessionBridgeManager & index.ts dynamic Code Mode catalog alignment", 
         (
           await lm.doStream({
             prompt: [{ role: "user", content: [{ type: "text", text: "Turn 1 after warm" }] }],
-            headers: { "x-opencode-session-id": sidWarm },
+            headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sidWarm },
           } as any)
         ).stream,
       )
@@ -1288,7 +1288,7 @@ describe("SessionBridgeManager & index.ts dynamic Code Mode catalog alignment", 
           (
             await lm2.doStream({
               prompt: [{ role: "user", content: [{ type: "text", text: "Resumed Turn 1" }] }],
-              headers: { "x-opencode-session-id": sidResume },
+              headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sidResume },
             } as any)
           ).stream,
         )
@@ -1302,7 +1302,7 @@ describe("SessionBridgeManager & index.ts dynamic Code Mode catalog alignment", 
           (
             await lm2.doStream({
               prompt: [{ role: "user", content: [{ type: "text", text: "Turn 2" }] }],
-              headers: { "x-opencode-session-id": sidResume },
+              headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": sidResume },
             } as any)
           ).stream,
         )

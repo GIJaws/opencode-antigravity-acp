@@ -213,7 +213,7 @@ describe("A1 + A2: multi-step context semantics & live usage_update telemetry", 
     const lm = bridge.createLanguageModel("gemini-4-neon")
     const res = await lm.doStream({
       prompt: [{ role: "user", content: [{ type: "text", text: "audit codebase" }] }],
-      headers: { "x-opencode-session-id": "ses-multistep" },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-multistep" },
     } as any)
     const parts = await Array.fromAsync(res.stream)
     const finish = parts.find((p) => p.type === "finish")
@@ -301,7 +301,7 @@ describe("A1 + A2: multi-step context semantics & live usage_update telemetry", 
     const lm = bridge.createLanguageModel("gemini-4-neon")
     const res = await lm.doStream({
       prompt: [{ role: "user", content: [{ type: "text", text: "go" }] }],
-      headers: { "x-opencode-session-id": "ses-dbless" },
+      headers: { "x-opencode-request-kind": "primary", "x-opencode-session-id": "ses-dbless" },
     } as any)
     const parts = await Array.fromAsync(res.stream)
     const finish = parts.find((p) => p.type === "finish")
