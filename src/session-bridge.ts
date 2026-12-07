@@ -2548,9 +2548,12 @@ export class SessionBridgeManager {
 
   private setupFailure(err: unknown, modelID: string): { text: string; raw: string } {
     const message = err instanceof Error ? err.message : String(err)
+    const cause = err instanceof AcpModeAckError ? err.cause : undefined
+    const nested = cause instanceof AcpModeAckError ? cause.cause : undefined
+    const diagnostic = [message, cause instanceof Error ? cause.message : "", nested instanceof Error ? nested.message : ""].join(" ")
     const code = (err as { acpCode?: unknown } | null | undefined)?.acpCode
     if (isStructuredQuotaError(err) ||
-        /RESOURCE_EXHAUSTED|Individual quota reached|5-hour usage limit|usage limit reached|\(code 429\)/i.test(message)) {
+        /RESOURCE_EXHAUSTED|Individual quota reached|5-hour usage limit|usage limit reached|\(code 429\)/i.test(diagnostic)) {
       const bucket = quotaBucketForModel(modelID)
       this.tripCircuitBreaker("upstream quota exhausted during session setup", bucket)
       return {
@@ -2561,11 +2564,11 @@ export class SessionBridgeManager {
     if (code === -32000) {
       return { text: "Antigravity could not authenticate. Check your sign-in before sending another message.", raw: "agy_auth_failed" }
     }
-    if (isGlobalBreakerError(message)) {
+    if (isGlobalBreakerError(diagnostic)) {
       this.tripCircuitBreaker("upstream permission error during session setup", "global")
       return { text: "Antigravity ACP stopped during setup after a permission error.", raw: "api_error_halted" }
     }
-    if (err instanceof AcpExitedError) {
+    if (err instanceof AcpExitedError || cause instanceof AcpExitedError || nested instanceof AcpExitedError) {
       return { text: "Antigravity exited before setup completed. Send another message to try again.", raw: "agy_exited" }
     }
     return { text: `Antigravity ACP could not complete session setup: ${message}`, raw: "agy_start_failed" }
@@ -3256,6 +3259,11 @@ export class SessionBridgeManager {
         stepBaseline = undefined
       }
 
+      if (s.resetLock || s.modeSetProc === proc || proc.isClosed ||
+          s.startGeneration !== compactGeneration || s.proc !== proc ||
+          s.acpSessionId !== acpSessionId || s.lostAcpSessionId === acpSessionId) {
+        return { compactedNative: false }
+      }
       s.compactingNative = true
       try {
         await proc.prompt(acpSessionId, [{ type: "text", text: "/compact" }], {

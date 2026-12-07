@@ -2036,6 +2036,22 @@ describe("Acknowledged and serialized ACP modes", () => {
     } finally { await bridge.disposeAll() }
   })
 
+  test("a failed live mode change preserves the last acknowledged mode and disconnects", async () => {
+    const { ctx } = makeMockCtx()
+    const proc = makeFakeProc()
+    const bridge = new SessionBridgeManager(ctx, "/tmp/acp-enhancements-test", undefined, {
+      createProc: () => proc, discoverAgyMcps: () => [],
+    })
+    try {
+      await readAllParts((await bridge.createLanguageModel("gemini-4-neon").doStream(request("mode-failure"))).stream)
+      proc.setMode = async () => { throw new Error("mode refused") }
+      const state = await bridge.setMode("mode-failure", "plan")
+      expect(state.mode).toBe("auto")
+      expect(state.connected).toBe(false)
+      expect(state.lastError).toContain("did not acknowledge")
+    } finally { await bridge.disposeAll() }
+  })
+
   test("concurrent live mode selections settle in invocation order", async () => {
     const { ctx } = makeMockCtx()
     const proc = makeFakeProc()
