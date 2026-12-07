@@ -267,9 +267,7 @@ describe("SessionBridgeManager native ACP tool results", () => {
       } as any),
     })
     try {
-      if (options?.tools) {
-        bridge.updateContextSnapshot("ses-native-tools", { systemText: "", agent: "build", tools: options.tools })
-      }
+      bridge.updateContextSnapshot("ses-native-tools", { systemText: "", agent: "build", tools: options?.tools ?? {} })
       const lm = bridge.createLanguageModel("gemini-4-neon")
       const { stream } = await lm.doStream({
         prompt: [{ role: "user", content: [{ type: "text", text: "Check the tool result" }] }],
