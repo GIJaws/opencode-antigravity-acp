@@ -482,7 +482,9 @@ export default Plugin.define({
                   return
                 }
                 const next = yield* Effect.promise(() => bridge.setMode(input.sessionID, parsed))
-                const msg = `Antigravity ACP mode set to "${next.mode}"${next.mode === "turbo" ? " (--dangerously-skip-permissions, auto-sandbox bypassed)" : ""}.`
+                const msg = next.mode !== parsed || next.lastError
+                  ? `Antigravity ACP mode: "${next.mode}".${next.lastError ? ` ${next.lastError}` : ""}`
+                  : `Antigravity ACP mode set to "${next.mode}"${next.mode === "turbo" ? " (--dangerously-skip-permissions, auto-sandbox bypassed)" : ""}.`
                 yield* postNotice(input.sessionID, msg, msg)
               }),
           })

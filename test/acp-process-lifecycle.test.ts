@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { buildAgySpawnArgs, buildAgySpawnCommand, buildModelCatalog } from "../src/acp-client.js"
+import { buildAgySpawnArgs, buildAgySpawnCommand, buildModelCatalog, isModeAck } from "../src/acp-client.js"
 import { acpEditDiffs } from "../src/acp-edit-diff.js"
 
 const fakeAgy = String.raw`#!/usr/bin/env node
@@ -29,6 +29,13 @@ if (scenario.startsWith("fork-")) {
       response = { error: { code: -32002, message: "Session not found" } }
     }
     process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id, ...response }) + "\n")
+  })
+} else if (scenario === "mode-acks") {
+  const lines = readline.createInterface({ input: process.stdin })
+  lines.on("line", (line) => {
+    const { id, params } = JSON.parse(line)
+    const modes = { default: {}, plan: { currentModeId: "auto" }, auto: null }
+    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id, result: modes[params.modeId] }) + "\n")
   })
 } else if (scenario === "invalid-frames") {
   const lines = readline.createInterface({ input: process.stdin })
@@ -87,6 +94,10 @@ try {
       ...(scenario === "fork-camel" ? { _meta: { antigravity: { systemPrompt: { append: "open code" } } } } : {}),
     })
     await assert.rejects(proc.forkSession({ sessionId: "unknown", cwd: "child-dir" }), isAcpSessionNotFound)
+  } else if (scenario === "mode-acks") {
+    assert.deepEqual(await proc.setMode("fake", "default"), {})
+    await assert.rejects(proc.setMode("fake", "plan"), { name: "AcpModeAckError" })
+    await assert.rejects(proc.setMode("fake", "auto"), { name: "AcpModeAckError" })
   } else if (scenario === "invalid-frames") {
     assert.equal(await proc.request("first", {}, 1_000), "first")
     assert.equal(await proc.request("second", {}, 1_000), "second")
@@ -279,5 +290,19 @@ test("diffs share one time budget and retain unpatched entries in order", () => 
     ])
   } finally {
     clock.mockRestore()
+  }
+})
+
+
+test.skipIf(process.platform === "win32")("set_mode validates acknowledgement on the ACP wire", async () => {
+  await runNodeScenario("mode-acks")
+})
+
+test("mode acknowledgement accepts an empty object but not conflicting or invalid replies", () => {
+  expect(isModeAck({}, "default")).toBe(true)
+  expect(isModeAck({ currentModeId: "plan", modes: { currentModeId: "plan" } }, "plan")).toBe(true)
+  for (const value of [undefined, null, [], "plan", { currentModeId: null }, { modeId: "auto" },
+    { currentModeId: "plan", modes: { currentModeId: "default" } }]) {
+    expect(isModeAck(value, "plan")).toBe(false)
   }
 })

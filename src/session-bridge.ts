@@ -14,6 +14,7 @@ import { Effect } from "effect"
 import {
   AcpProcess,
   AcpExitedError,
+  AcpModeAckError,
   AgyNotFoundError,
   FALLBACK_MODELS,
   MIN_AGY_NATIVE_COMPACT_VERSION,
@@ -369,6 +370,30 @@ interface AcpSessionOwner {
   readonly generation: number
 }
 
+interface ModeSelection {
+  readonly mode: AcpMode
+  readonly availableModes?: readonly AcpMode[]
+  readonly notice?: string
+}
+
+const WIRE_MODES: ReadonlySet<AcpMode> = new Set(["auto", "default", "accept-edits", "plan"])
+export function extractAdvertisedModes(value: unknown): readonly AcpMode[] | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined
+  const result = value as { modes?: { availableModes?: unknown }; configOptions?: unknown }
+  const options = Array.isArray(result.modes?.availableModes)
+    ? result.modes.availableModes
+    : Array.isArray(result.configOptions)
+      ? result.configOptions.find((option: any) => option?.id === "mode")?.options
+      : undefined
+  if (!Array.isArray(options)) return undefined
+  const modes = new Set<AcpMode>()
+  for (const option of options) {
+    const id = option?.id ?? option?.value
+    if (typeof id === "string" && WIRE_MODES.has(id as AcpMode)) modes.add(id as AcpMode)
+  }
+  return modes.size ? [...modes] : undefined
+}
+
 interface BridgeSession {
   readonly sessionID: string
   cwd: string
@@ -379,6 +404,10 @@ interface BridgeSession {
   lastModelId?: string
   lastOpenCodeModelId?: string
   lastModeApplied?: AcpMode
+  /** Only valid for the exact installed process and ACP session. */
+  modeInfo?: ModeSelection & { proc: AcpProcess; id: string }
+  modeLock?: Promise<SessionPublicState>
+  modeSetProc?: AcpProcess
   lastError: string | null
   lastTitleSent?: string
   contextSnapshot?: SessionContextSnapshot
@@ -1661,6 +1690,7 @@ export class SessionBridgeManager {
       s.lostAcpSessionId = owner.acpSessionId
       s.lastModelId = undefined
       s.lastModeApplied = undefined
+      s.modeInfo = undefined
       s.lostStorageCleanup = this.runStorageRemove(s.sessionID)
     }
     return true
@@ -1828,6 +1858,7 @@ export class SessionBridgeManager {
         s.proc = undefined
         s.lastModelId = undefined
         s.lastModeApplied = undefined
+        s.modeInfo = undefined
         s.systemPromptAppendSupported = undefined
       }
       if (!proc.isClosed) {
@@ -2615,7 +2646,7 @@ export class SessionBridgeManager {
       busy: Boolean(s?.activeTurn),
       modelCount: this.catalog.length,
       relayedToolCount: s?.contextSnapshot?.mcpDescriptors.length ?? 0,
-      lastError: s?.lastError ?? null,
+      lastError: s?.lastError ?? (s ? this.currentModeInfo(s)?.notice : undefined) ?? null,
       cooldownUntil: this.activeCooldownForSession(s)?.until ?? null,
       sandboxEnabled: this.pluginConfig.sandbox,
       extraDirs: normalizeExtraDirs(this.pluginConfig.extraDirs, cwd),
@@ -2630,14 +2661,36 @@ export class SessionBridgeManager {
 
   async setMode(sessionID: string, mode: AcpMode): Promise<SessionPublicState> {
     const s = this.getOrCreateSession(sessionID)
+    const previous = s.modeLock
+    const run = (previous ? previous.catch(() => undefined) : Promise.resolve()).then(
+      () => this.applySetMode(s, mode),
+    )
+    s.modeLock = run
+    try {
+      return await run
+    } finally {
+      if (s.modeLock === run) s.modeLock = undefined
+    }
+  }
+
+  private currentModeInfo(s: BridgeSession): BridgeSession["modeInfo"] {
+    const info = s.modeInfo
+    return info && s.proc === info.proc && !info.proc.isClosed &&
+      s.acpSessionId === info.id && s.lostAcpSessionId !== info.id ? info : undefined
+  }
+
+  private async applySetMode(s: BridgeSession, mode: AcpMode): Promise<SessionPublicState> {
+    const sessionID = s.sessionID
+    if (s.resetLock) await s.resetLock
+    if (this.disposed || this.sessions.get(sessionID) !== s) return this.getState(sessionID)
     const prevTurbo = s.mode === "turbo"
     const nextTurbo = mode === "turbo"
     const liveProcTurbo = s.proc && !s.proc.isClosed ? this.procTurboFlag.get(s.proc) : undefined
     const needsRespawn =
       (liveProcTurbo !== undefined && liveProcTurbo !== nextTurbo) ||
       (prevTurbo !== nextTurbo && Boolean(s.proc || s.startLock || s.acpSessionId))
-    s.mode = mode
     if (needsRespawn) {
+      s.mode = mode
       // `--dangerously-skip-permissions` is a process-level launch flag on
       // `agy acp`, so crossing into/out of Turbo (even after a mid-session
       // `current_mode_update` such as "plan") respawns cleanly with handoff.
@@ -2648,18 +2701,77 @@ export class SessionBridgeManager {
     }
     if (s.proc && !s.proc.isClosed && s.acpSessionId) {
       const owner = { proc: s.proc, acpSessionId: s.acpSessionId, generation: s.startGeneration }
+      const previous = s.mode
+      const info = this.currentModeInfo(s)
+      const wireMode = mode === "turbo" ? "default" : mode
+      if (info?.availableModes && !info.availableModes.includes(wireMode)) {
+        s.modeInfo = { ...info, notice: `Antigravity did not advertise "${mode}"; kept "${previous}".` }
+        this.notifyChanged(sessionID)
+        return this.getState(sessionID)
+      }
+      const owns = () => !this.disposed && this.sessions.get(sessionID) === s &&
+        s.proc === owner.proc && s.acpSessionId === owner.acpSessionId &&
+        s.startGeneration === owner.generation && !s.resetLock
+      s.modeSetProc = owner.proc
       try {
-        const wireMode = mode === "turbo" ? "default" : mode
         await owner.proc.setMode(owner.acpSessionId, wireMode)
-        if (this.ownsAcpSession(s, owner) && s.mode === mode && s.lostAcpSessionId !== owner.acpSessionId) {
+        if (owns() && !owner.proc.isClosed && s.lostAcpSessionId !== owner.acpSessionId) {
+          s.mode = mode
           s.lastModeApplied = mode
+          s.modeInfo = { proc: owner.proc, id: owner.acpSessionId, mode, availableModes: info?.availableModes }
+          s.lastError = null
+        } else if (owns()) {
+          throw new AcpModeAckError(wireMode)
         }
       } catch (err) {
-        if (this.ownsAcpSession(s, owner)) {
-          if (isAcpSessionNotFound(err)) this.markAcpSessionLost(s, owner)
-          s.lastError = err instanceof Error ? err.message : String(err)
+        if (owns()) {
+          const code = (err as { acpCode?: unknown } | null | undefined)?.acpCode
+          if (mode === "auto" && code === -32602 && !isStructuredQuotaError(err) &&
+              !API_ERROR_ABORT_PATTERN.test(String(err)) && !owner.proc.isClosed) {
+            // The peer rejected the change. Keep the last acknowledged mode.
+            const availableModes = info?.availableModes?.filter((id) => id !== "auto")
+            s.modeInfo = { proc: owner.proc, id: owner.acpSessionId, mode: previous,
+              availableModes: availableModes?.length ? availableModes : undefined,
+              notice: `Antigravity refused "auto"; kept "${previous}".` }
+          } else if (isAcpSessionNotFound(err) && !owner.proc.isClosed) {
+            // Preserve the fork's existing missing-session recovery and desired
+            // mode; no prompt can be sent to the lost ACP session.
+            this.markAcpSessionLost(s, owner)
+            s.mode = mode
+            s.lastError = "Antigravity session was lost; the selected mode will be applied on reconnect."
+            if (s.activeTurn && !isTurnClosing(s.activeTurn)) {
+              this.finishTurnCleanStop(s, s.activeTurn, s.lastError, "mode_selection_failed", true)
+            }
+          } else {
+            const failure = new AcpModeAckError(wireMode, err)
+            const status = this.setupFailure(failure, s.lastOpenCodeModelId ?? s.lastModelId ?? "")
+            const turn = s.activeTurn
+            if (turn && !isTurnClosing(turn)) {
+              turn.aborted = true
+              turn.subagentWatcher?.dispose()
+              turn.subagentWatcher = undefined
+              this.finishTurnCleanStop(s, turn, status.text, "mode_selection_failed", true, PLUGIN_RELOAD_TOOL_FALLBACK)
+            }
+            // An unsuccessful or malformed acknowledgement leaves the child's
+            // mode unknown. Dispose it before another foreground prompt.
+            s.mode = previous
+            await this.resetSession(sessionID)
+            if (!this.disposed && this.sessions.get(sessionID) === s &&
+                s.startGeneration === owner.generation + 1 && !s.resetLock && !s.proc) {
+              s.pendingFreshHandoff = true
+              s.lastError = status.text
+            }
+          }
         }
+      } finally {
+        if (s.modeSetProc === owner.proc) s.modeSetProc = undefined
       }
+    } else {
+      // A disconnected selection is a preference to apply and acknowledge at
+      // startup, not evidence that a peer has already changed modes.
+      s.mode = mode
+      s.lastModeApplied = undefined
+      s.modeInfo = undefined
     }
     this.notifyChanged(sessionID)
     return this.getState(sessionID)
@@ -2675,15 +2787,41 @@ export class SessionBridgeManager {
     return this.getState(sessionID)
   }
 
-  private async applyLaunchMode(proc: AcpProcess, id: string, mode: AcpMode, required = false): Promise<boolean> {
-    try {
-      // Turbo uses the process flag for approvals; agy's auto mode also changes terminal sandboxing.
-      await proc.setMode(id, mode === "turbo" ? "default" : mode)
-      return true
-    } catch (err) {
-      if (required || isAcpSessionNotFound(err)) throw err
-      return false
+  private async applyLaunchMode(
+    proc: AcpProcess, id: string, requested: AcpMode, response: unknown,
+  ): Promise<ModeSelection> {
+    let availableModes = extractAdvertisedModes(response)
+    let mode = requested
+    let notice: string | undefined
+    if (mode === "auto" && availableModes && !availableModes.includes("auto")) {
+      mode = "default"
+      notice = 'Antigravity did not advertise "auto"; using "default" (Ask).'
     }
+    const apply = async (selected: AcpMode) => {
+      // Turbo's process flag must be paired with default on the wire.
+      const wire = selected === "turbo" ? "default" : selected
+      try {
+        await proc.setMode(id, wire)
+      } catch (err) {
+        if (isAcpSessionNotFound(err)) throw err
+        throw new AcpModeAckError(wire, err)
+      }
+    }
+    try {
+      await apply(mode)
+    } catch (err) {
+      const code = (err as { acpCode?: unknown } | null | undefined)?.acpCode
+      if (mode !== "auto" || code !== -32602 || isStructuredQuotaError(err) ||
+          API_ERROR_ABORT_PATTERN.test(String((err as Error)?.cause ?? err))) throw err
+      // Fall back only to the more conservative Ask mode, and require its
+      // acknowledgement too. Never silently fall back to a permissive mode.
+      mode = "default"
+      const filtered = availableModes?.filter((id) => id !== "auto")
+      availableModes = filtered?.length ? filtered : undefined
+      notice = 'Antigravity refused "auto"; using "default" (Ask).'
+      await apply(mode)
+    }
+    return { mode, availableModes, notice }
   }
 
   async resetSession(sessionID: string): Promise<SessionPublicState> {
@@ -2762,6 +2900,7 @@ export class SessionBridgeManager {
         s.acpSessionHasDispatchedPrompt = undefined
         s.lastModelId = undefined
         s.lastModeApplied = undefined
+        s.modeInfo = undefined
         s.lastError = null
         s.pendingFreshHandoff = undefined
         s.lostAcpSessionId = undefined
@@ -2886,6 +3025,7 @@ export class SessionBridgeManager {
         s.acpSessionHasDispatchedPrompt = undefined
         s.lastModelId = undefined
         s.lastModeApplied = undefined
+        s.modeInfo = undefined
         s.lastError = null
         s.pendingFreshHandoff = undefined
         s.deferHandoffStorage = undefined
@@ -3866,9 +4006,10 @@ export class SessionBridgeManager {
           continue
         }
 
-        const mode = s.mode
-        const modeApplied = mode !== "default" && await this.applyLaunchMode(proc, candidateId, mode)
+        const requestedMode = s.mode
+        const modeSelection = await this.applyLaunchMode(proc, candidateId, requestedMode, res)
         checkCurrent()
+        if (s.mode !== requestedMode) throw new StaleAcpStartError()
         if (!s.deferHandoffStorage) await this.runStorageSet(s.sessionID, candidateId)
         checkCurrent()
 
@@ -3884,7 +4025,9 @@ export class SessionBridgeManager {
         s.deliveredApiInstructionsVersion = launch.observedApiVersion
         s.acpSessionHasDispatchedPrompt = false
         s.lastModelId = undefined
-        s.lastModeApplied = modeApplied ? mode : undefined
+        s.mode = modeSelection.mode
+        s.lastModeApplied = modeSelection.mode
+        s.modeInfo = { ...modeSelection, proc, id: candidateId }
         s.contextUsage = undefined
         s.lastContextNotifyAt = undefined
         s.lastError = leaseConflictWarning ?? null
@@ -3901,9 +4044,11 @@ export class SessionBridgeManager {
       s.acpSessionHasDispatchedPrompt = undefined
       s.lastModelId = undefined
       s.lastModeApplied = undefined
+      s.modeInfo = undefined
       // Once an ID was contended, only a successfully leased replacement can
       // recover this refresh. Do not fall back to resuming a stored ID.
-      if (leaseConflictWarning || isAcpSessionNotFound(err)) throw err
+      if (leaseConflictWarning || isAcpSessionNotFound(err) ||
+          err instanceof AcpModeAckError || err instanceof StaleAcpStartError) throw err
       return false
     }
   }
@@ -4106,7 +4251,8 @@ export class SessionBridgeManager {
         if (opts?.markFreshHandoff && s.forkPending && !storedId) throw new StaleAcpStartError()
         let res: any
         let forkMode: AcpMode | undefined
-        let resumedMode: { mode: AcpMode; applied: boolean } | undefined
+        let resumedMode: { requested: AcpMode; selection: ModeSelection } | undefined
+        let forkModeSelection: ModeSelection | undefined
         let leaseConflictWarning: string | undefined
         if (storedId && storedId !== s.lostAcpSessionId) {
           const lease = this.sessionLease.tryAcquire(storedId, s.sessionID)
@@ -4129,12 +4275,15 @@ export class SessionBridgeManager {
               this.capturePlanTier(res)
               throwIfStale()
               if (this.disposed) throw new PluginDisposedError()
-              if (res?.sessionId === storedId && s.mode !== "default") {
-                const mode = s.mode
-                resumedMode = { mode, applied: await this.applyLaunchMode(proc, storedId, mode) }
+              if (res?.sessionId === storedId) {
+                const requested = s.mode
+                resumedMode = { requested, selection: await this.applyLaunchMode(proc, storedId, requested, res) }
               }
             } catch (err) {
-              if (err instanceof StaleAcpStartError || err instanceof PluginDisposedError) throw err
+              if (err instanceof StaleAcpStartError || err instanceof PluginDisposedError ||
+                  err instanceof AcpModeAckError || isStructuredQuotaError(err) ||
+                  API_ERROR_ABORT_PATTERN.test(String(err)) ||
+                  (err as { acpCode?: unknown } | null | undefined)?.acpCode === -32000) throw err
               if (isAcpSessionNotFound(err)) {
                 throwIfStale()
                 if (this.disposed) throw new PluginDisposedError()
@@ -4177,20 +4326,22 @@ export class SessionBridgeManager {
               if (this.disposed) throw new PluginDisposedError()
               if (candidateId && source.isCurrent() && this.acpToolsSignatureForSession(s) === appliedSignature) {
                 const mode = s.mode
-                await this.applyLaunchMode(proc, candidateId, mode, true)
+                const selection = await this.applyLaunchMode(proc, candidateId, mode, result)
                 throwIfStale()
                 if (this.disposed) throw new PluginDisposedError()
                 if (source.isCurrent() && s.mode === mode &&
                   this.acpToolsSignatureForSession(s) === appliedSignature) {
                   res = result
                   forkMode = mode
+                  forkModeSelection = selection
                   leasedAcpSessionId = candidateId
                   candidateId = undefined
                   this.capturePlanTier(res)
                 }
               }
             } catch (err) {
-              if (err instanceof StaleAcpStartError || err instanceof PluginDisposedError) throw err
+              if (err instanceof StaleAcpStartError || err instanceof PluginDisposedError ||
+                  err instanceof AcpModeAckError || isStructuredQuotaError(err)) throw err
             } finally {
               if (candidateId) {
                 try {
@@ -4299,13 +4450,15 @@ export class SessionBridgeManager {
           adoption.winner = { proc: s.proc, acpSessionId: s.acpSessionId }
           return
         }
-        const mode = s.mode
-        const modeApplied = resumedMode?.mode === mode
-          ? resumedMode.applied
-          : forkMode === mode || ((forked || mode !== "default") &&
-            await this.applyLaunchMode(proc, String(res.sessionId), mode, forked))
+        const requestedMode = s.mode
+        const modeSelection = resumedMode?.requested === requestedMode
+          ? resumedMode.selection
+          : forkMode === requestedMode && forkModeSelection
+            ? forkModeSelection
+            : await this.applyLaunchMode(proc, String(res.sessionId), requestedMode, res)
         if (this.disposed) throw new PluginDisposedError()
         throwIfStale()
+        if (s.mode !== requestedMode) throw new StaleAcpStartError()
         const prevAcpSid = s.acpSessionId
         s.proc = proc
         s.acpSessionId = String(res.sessionId)
@@ -4328,7 +4481,9 @@ export class SessionBridgeManager {
         s.deliveredApiInstructionsVersion = launch.observedApiVersion
         s.acpSessionHasDispatchedPrompt = !freshSession
         s.lastModelId = undefined
-        s.lastModeApplied = modeApplied ? mode : undefined
+        s.mode = modeSelection.mode
+        s.lastModeApplied = modeSelection.mode
+        s.modeInfo = { ...modeSelection, proc, id: s.acpSessionId }
         if (forked || !freshSession || opts?.forkPrompt) {
           s.forkResolved = true
           s.forkPending = undefined
@@ -4376,6 +4531,7 @@ export class SessionBridgeManager {
         if (s.proc === proc) {
           s.proc = undefined
           s.acpSessionId = undefined
+          s.modeInfo = undefined
           s.acpToolsSignature = undefined
           s.systemPromptAppendSupported = undefined
           s.deliveredApiInstructions = undefined
@@ -4445,6 +4601,8 @@ export class SessionBridgeManager {
     ) {
       return
     }
+    // A pending mode RPC owns the terminal cleanup for this exact child.
+    if (s.modeSetProc === proc && s.proc === proc) return
     const exitedAcpSid = s.acpSessionId
     s.lastError = `agy acp exited (code=${code}, signal=${signal})${tail ? `: ${tail.split("\n").at(-1)}` : ""}`
     s.acpSessionId = undefined
@@ -4459,6 +4617,7 @@ export class SessionBridgeManager {
     s.nativeCompactSupported = undefined
     s.lastModelId = undefined
     s.lastModeApplied = undefined
+    s.modeInfo = undefined
     s.settlingPrompt = undefined
     s.pendingFreshHandoff = undefined
     if (s.activeTurn) {
@@ -5004,6 +5163,9 @@ export class SessionBridgeManager {
     }
 
     if (kind === "current_mode_update") {
+      // A mode RPC publishes state only after the acknowledgement; a late
+      // notification while that RPC is pending must not overwrite the request.
+      if (s.modeSetProc && s.modeSetProc === s.proc) return
       const parsed = parseAcpMode(update.currentModeId ?? update.modeId ?? update.mode)
       if (parsed) {
         // A turbo process launches agy with --dangerously-skip-permissions in
@@ -5012,6 +5174,7 @@ export class SessionBridgeManager {
         if (!(s.mode === "turbo" && parsed === "default") && s.mode !== parsed) {
           s.mode = parsed
           s.lastModeApplied = parsed
+          if (s.modeInfo) s.modeInfo = { ...s.modeInfo, mode: parsed, notice: undefined }
           this.notifyChanged(s.sessionID)
         }
       }
@@ -5079,6 +5242,7 @@ export class SessionBridgeManager {
           s.acpSessionId = undefined
           s.lastModelId = undefined
           s.lastModeApplied = undefined
+          s.modeInfo = undefined
           s.settlingPrompt = undefined
           if (proc) {
             this.intentionallyDisposed.add(proc)
@@ -6508,6 +6672,7 @@ export class SessionBridgeManager {
               // is (re)configured instead of inheriting the wedged state.
               s.lastModelId = undefined
               s.lastModeApplied = undefined
+              s.modeInfo = undefined
               s.lastError =
                 "Previous Antigravity prompt did not settle in time; started a fresh session."
               // Await the removal so the replacement session below never
@@ -6730,8 +6895,12 @@ export class SessionBridgeManager {
           const observedApiVersion = s.apiInstructionsVersion
           const liveApi = s.codeModeEnabled && bridge.procSupportsSystemPromptAppend(proc) &&
             bridge.isApiInstructionsDirty(s) ? await bridge.fetchLiveApiInstructions(s) : undefined
+          // Do not prompt while a mode transition is unacknowledged. A reset
+          // inside setMode may await a pending prompt, so only join the lock
+          // before a new primary turn, never inside a recovery dispatch.
+          if (s.modeLock && !s.activeTurn) await s.modeLock
           options.abortSignal?.throwIfAborted()
-          if (isStaleInstall() || s.resetLock) throw new StaleAcpStartError()
+          if (isStaleInstall() || s.resetLock || s.modeSetProc === proc) throw new StaleAcpStartError()
           return { blocks, liveApi, observedApiVersion, useHandoff }
         }
         const prepared = await preparePrompt()
@@ -6959,6 +7128,7 @@ export class SessionBridgeManager {
                     }
                     s.lastModelId = undefined
                     s.lastModeApplied = undefined
+                    s.modeInfo = undefined
                     s.settlingPrompt = undefined
                     proc.killImmediate()
                     bridge.releaseSessionLease(tornDownSid ?? acpSessionId, !s.proc ? s : undefined)

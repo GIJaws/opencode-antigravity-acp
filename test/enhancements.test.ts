@@ -34,6 +34,7 @@ import pluginDef, {
 } from "../src/index.js"
 import {
   SessionBridgeManager,
+  extractAdvertisedModes,
   enrichMcpToolDescription,
   resetSharedCatalogForTests,
 } from "../src/session-bridge.js"
@@ -1980,6 +1981,86 @@ describe("Fail-closed ACP session setup", () => {
       } as any)
       expect((await readAllParts(res.stream)).at(-1)?.finishReason?.raw).toBe("agy_auth_failed")
       expect(proc.promptCalls).toHaveLength(0)
+    } finally { await bridge.disposeAll() }
+  })
+})
+
+
+describe("Acknowledged and serialized ACP modes", () => {
+  const prompt = [{ role: "user", content: [{ type: "text", text: "Mode test" }] }]
+  const request = (id: string) => ({
+    prompt, headers: { "x-opencode-session-id": id, "x-opencode-request-kind": "primary" },
+  } as any)
+
+  test("advertised modes are read from modes or config options", () => {
+    expect(extractAdvertisedModes({ modes: { availableModes: [{ id: "plan" }, { id: "default" }, { id: "turbo" }] } }))
+      .toEqual(["plan", "default"])
+    expect(extractAdvertisedModes({ configOptions: [{ id: "mode", options: [{ value: "auto" }, { value: "default" }] }] }))
+      .toEqual(["auto", "default"])
+    expect(extractAdvertisedModes({})).toBeUndefined()
+  })
+
+  test("startup explicitly applies default and stops before a prompt when mode is refused", async () => {
+    const { ctx } = makeMockCtx()
+    const proc = makeFakeProc({ onSetMode: () => { throw new Error("mode rejected") } })
+    const bridge = new SessionBridgeManager(ctx, "/tmp/acp-enhancements-test", undefined, {
+      pluginConfig: resolvePluginConfig({ defaultMode: "default" }, {}),
+      createProc: () => proc, discoverAgyMcps: () => [],
+    })
+    try {
+      const out = await bridge.createLanguageModel("gemini-4-neon").doStream(request("mode-refused"))
+      expect((await readAllParts(out.stream)).at(-1)?.finishReason?.raw).toBe("agy_start_failed")
+      expect(proc.setModeCalls).toEqual([{ sid: "acp-sess-1", mode: "default" }])
+      expect(proc.promptCalls).toHaveLength(0)
+      expect(bridge.getState("mode-refused").connected).toBe(false)
+    } finally { await bridge.disposeAll() }
+  })
+
+  test("unadvertised Auto falls back only to acknowledged Ask and remains visible", async () => {
+    const { ctx } = makeMockCtx()
+    const proc = makeFakeProc({ onNewSession: () => ({
+      sessionId: "mode-capability", modes: { availableModes: [{ id: "default" }, { id: "plan" }] },
+    }) })
+    const bridge = new SessionBridgeManager(ctx, "/tmp/acp-enhancements-test", undefined, {
+      createProc: () => proc, discoverAgyMcps: () => [],
+    })
+    try {
+      const lm = bridge.createLanguageModel("gemini-4-neon")
+      await readAllParts((await lm.doStream(request("mode-capability"))).stream)
+      expect(proc.setModeCalls.map((call: any) => call.mode)).toEqual(["default"])
+      expect(bridge.getState("mode-capability").mode).toBe("default")
+      const state = await bridge.setMode("mode-capability", "auto")
+      expect(state.mode).toBe("default")
+      expect(state.lastError).toContain('did not advertise "auto"')
+      expect(proc.setModeCalls).toHaveLength(1)
+    } finally { await bridge.disposeAll() }
+  })
+
+  test("concurrent live mode selections settle in invocation order", async () => {
+    const { ctx } = makeMockCtx()
+    const proc = makeFakeProc()
+    const bridge = new SessionBridgeManager(ctx, "/tmp/acp-enhancements-test", undefined, {
+      createProc: () => proc, discoverAgyMcps: () => [],
+    })
+    try {
+      await readAllParts((await bridge.createLanguageModel("gemini-4-neon").doStream(request("mode-serial"))).stream)
+      const original = proc.setMode
+      const entered = Promise.withResolvers<void>()
+      const release = Promise.withResolvers<void>()
+      proc.setMode = async (sid: string, mode: string) => {
+        await original(sid, mode)
+        if (mode === "plan") { entered.resolve(); await release.promise }
+      }
+      const first = bridge.setMode("mode-serial", "plan")
+      await entered.promise
+      const second = bridge.setMode("mode-serial", "accept-edits")
+      await Promise.resolve()
+      expect(bridge.getState("mode-serial").mode).toBe("auto")
+      expect(proc.setModeCalls.map((call: any) => call.mode)).toEqual(["auto", "plan"])
+      release.resolve()
+      expect((await first).mode).toBe("plan")
+      expect((await second).mode).toBe("accept-edits")
+      expect(proc.setModeCalls.map((call: any) => call.mode)).toEqual(["auto", "plan", "accept-edits"])
     } finally { await bridge.disposeAll() }
   })
 })
